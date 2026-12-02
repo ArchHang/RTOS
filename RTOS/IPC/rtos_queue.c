@@ -21,10 +21,14 @@
  *          ISR 中调用必须 timeout=RTOS_NO_WAIT。
  */
 #include "rtos_queue.h"
+
+#include <stdbool.h>
+#include <string.h>
+
 #include "rtos_internal.h"
 #include "rtos_sched.h"
-#include "rtos_task.h" /* rtos_tcb_t 完整定义(访问 node->tcb->blocked_on/wait_result) */
-#include <string.h>
+#include "rtos_task.h"
+#include "rtos_tick_internal.h"
 
 rtos_status_t rtos_queue_init(rtos_queue_t *queue, void *storage, uint32_t item_size,
                               uint32_t capacity)
@@ -65,9 +69,9 @@ rtos_status_t rtos_queue_init(rtos_queue_t *queue, void *storage, uint32_t item_
 }
 
 /** @brief 计算环形缓冲区下一索引。 */
-static inline uint32_t queue_next_index(uint32_t idx, uint32_t capacity)
+static inline uint32_t queue_next_index(uint32_t index, uint32_t capacity)
 {
-    return (idx + 1U) >= capacity ? 0U : (idx + 1U);
+    return (index + 1U >= capacity) ? 0U : (index + 1U);
 }
 
 /** @brief 队首插入位置(head 前一格, 环形回绕)。 */
@@ -85,6 +89,7 @@ static inline void queue_copy_item(void *destination, const void *source, uint32
     if (item_size == 1U) {
         *(unsigned char *)destination = *(const unsigned char *)source;
     } else {
+        /* memcpy 返回原目的地址，调用方已经持有该地址。 */
         (void)memcpy(destination, source, item_size);
     }
 }
@@ -120,17 +125,36 @@ static void queue_storage_pop(rtos_queue_t *queue, void *item)
     queue->head = queue_next_index(queue->head, queue->capacity);
 }
 
-/* A mismatched buffer is not safe to copy. Abort that wait and leave the
- * message/slot available for a valid waiter. Normal callers never hit this:
- * item_size stays fixed while tasks wait, and every block records that size. */
-static void queue_reject_waiter(rtos_wait_node_t **head, rtos_wait_node_t *node)
+/* 先摘链和完成消息复制，再发布结果并允许等待任务运行。 */
+static inline void queue_finish_wait(rtos_wait_node_t *node, rtos_status_t result)
 {
-    rtos_internal_wait_remove(head, node);
+    rtos_tcb_t *const task = node->tcb;
     node->transfer_buf = NULL;
     node->list_head = NULL;
-    node->tcb->blocked_on = NULL;
-    node->tcb->wait_result = RTOS_ERR_PARAM;
-    rtos_sched_unblock(node->tcb);
+    task->blocked_on = NULL;
+    task->wait_result = result;
+    rtos_sched_unblock(task);
+}
+
+/* 拒绝缓冲区与消息大小不匹配的节点，保留消息或槽位供下一位等待者使用。
+ * 内联使空等待链的收发路径在调试构建中也无需调用辅助函数。 */
+#if defined(__GNUC__)
+__attribute__((always_inline))
+#endif
+static inline rtos_wait_node_t *queue_take_waiter(rtos_wait_node_t **wait_head,
+                                                 const rtos_queue_t *queue)
+{
+    while (*wait_head != NULL) {
+        rtos_wait_node_t *const node = *wait_head;
+        const bool has_valid_transfer =
+            (node->transfer_buf != NULL) && (node->transfer_size == queue->item_size);
+        rtos_internal_wait_remove(wait_head, node);
+        if (has_valid_transfer) {
+            return node;
+        }
+        queue_finish_wait(node, RTOS_ERR_PARAM);
+    }
+    return NULL;
 }
 
 /**
@@ -143,21 +167,11 @@ static void queue_reject_waiter(rtos_wait_node_t **head, rtos_wait_node_t *node)
  */
 static void queue_wake_sender_on_free_slot(rtos_queue_t *queue)
 {
-    while (queue->send_wait_head != NULL) {
-        rtos_wait_node_t *node = queue->send_wait_head;
-        if ((node->transfer_buf == NULL) || (node->transfer_size != queue->item_size)) {
-            queue_reject_waiter(&queue->send_wait_head, node);
-            continue;
-        }
-        rtos_internal_wait_remove(&queue->send_wait_head, node);
-        queue_storage_push(queue, node->transfer_buf, node->to_front);
-        queue->count++; /* 刚腾出的空位被重新填入 */
-        node->transfer_buf = NULL;
-        node->list_head = NULL;
-        node->tcb->blocked_on = NULL;
-        node->tcb->wait_result = RTOS_OK;
-        rtos_sched_unblock(node->tcb);
-        return;
+    rtos_wait_node_t *const sender = queue_take_waiter(&queue->send_wait_head, queue);
+    if (sender != NULL) {
+        queue_storage_push(queue, sender->transfer_buf, sender->to_front);
+        queue->count++;
+        queue_finish_wait(sender, RTOS_OK);
     }
 }
 
@@ -181,120 +195,67 @@ rtos_status_t rtos_queue_send(rtos_queue_t *queue, const void *item, rtos_tick_t
 
     RTOS_INTERNAL_OBJECT_ACCESS_HOOK(queue, 3U);
     RTOS_PORT_ENTER_CRITICAL();
-    /* An allowed ISR may deinitialize the still-live storage after the fast
-     * precheck. Revalidate with exclusion before any state access or wait. */
+    /* 合法 ISR 可能在快速检查后关闭队列，进临界区后须重新校验。 */
     if (queue->is_initialized == 0U) {
         RTOS_PORT_EXIT_CRITICAL();
         return RTOS_ERR_PARAM;
     }
 
-    /* 情况1: 队列有接收等待者 -> 直接交付(跳过入队，仅 1 次复制)
-     * 接收者仅在队列空时阻塞，故 recv_wait_head!=NULL 必有 count==0，
-     * to_front 在空队列无意义，统一走直传(修复 to_front+等待者死锁)。 */
-    while (queue->recv_wait_head != NULL) {
-        rtos_wait_node_t *node = queue->recv_wait_head;
-        if ((node->transfer_buf == NULL) || (node->transfer_size != queue->item_size)) {
-            queue_reject_waiter(&queue->recv_wait_head, node);
-            continue;
-        }
-        rtos_internal_wait_remove(&queue->recv_wait_head, node);
-        void *recv_buf = node->transfer_buf; /* 接收者阻塞前存入的接收缓冲 */
-        node->transfer_buf = NULL; /* 标记已被直传取走 */
-        node->list_head = NULL;
-        /* 先拷贝再唤醒: 保证接收者运行时数据已就绪(临界区保证接收者未运行) */
-        queue_copy_item(recv_buf, item, queue->item_size);
-        node->tcb->blocked_on = NULL;
-        node->tcb->wait_result = RTOS_OK;
-        rtos_sched_unblock(node->tcb);
+    /* 接收者仅在队列为空时等待，队首和队尾发送均可直接交付。 */
+    rtos_wait_node_t *const receiver = queue_take_waiter(&queue->recv_wait_head, queue);
+    if (receiver != NULL) {
+        queue_copy_item(receiver->transfer_buf, item, queue->item_size);
+        queue_finish_wait(receiver, RTOS_OK);
         RTOS_PORT_EXIT_CRITICAL();
         return RTOS_OK;
     }
 
-    /* 情况2: 队列未满 -> 直接入队 */
-    if (queue->count < queue->capacity) {
-        queue_storage_push(queue, item, (uint8_t)to_front);
-        queue->count++;
-        RTOS_PORT_EXIT_CRITICAL();
-        return RTOS_OK;
-    }
-
-    /* 情况3: 队列满且不等待 */
-    if (timeout == RTOS_NO_WAIT) {
-        RTOS_PORT_EXIT_CRITICAL();
-        return RTOS_ERR_TIMEOUT;
-    }
-
-    /* [缺陷修复 SD-1] 挂起期间禁止阻塞(详见 rtos_internal.h 的守卫说明) */
-    if (rtos_internal_block_permitted() != RTOS_OK) {
-        RTOS_PORT_EXIT_CRITICAL();
-        return RTOS_ERR_SCHED;
-    }
-
-    /* 情况4: 队列满 -> 阻塞发送者(保留源缓冲以供代办入队) */
-    rtos_tcb_t *cur = rtos_kernel.current_tcb;
-    cur->wait_node.transfer_buf = (void *)item; /* 存发送缓冲指针 */
-    cur->wait_node.transfer_size = queue->item_size;
-    cur->wait_node.to_front = (uint8_t)to_front; /* [bug fix BUG-6] 记录插队意图 */
-    if (rtos_internal_block_current_on((void *)queue, &queue->send_wait_head, timeout) !=
-        RTOS_OK) {
-        RTOS_PORT_EXIT_CRITICAL();
-        return RTOS_ERR_SCHED; /* 未入链, 无需清理 */
-    }
-    RTOS_PORT_EXIT_CRITICAL();
-
-    /* 被唤醒: 检查结果
-     * - transfer_buf==NULL: 消息已被接收者直传拷贝走，直接返回成功。
-     * - wait_result!=OK: 超时或对象删除，返回错误。
-     * - 否则: 队列腾出空间，重试入队。 */
-    cur = rtos_kernel.current_tcb;
-    if (cur->wait_result != RTOS_OK) {
-        return cur->wait_result;
-    }
-    if (cur->wait_node.transfer_buf == NULL) {
-        return RTOS_OK; /* 消息已被接收者直传取走 */
-    }
-
-    /* 重试入队: 若槽位被其他任务/ISR 偷走则重新阻塞, 而非返回错误。
-     * 注: 重新阻塞使用原始 timeout, 多次被偷时总等待时间可能超预期。
-     *     这优于错误返回 RTOS_ERR_TIMEOUT(任务并未超时, 只是槽位被偷)。 */
     for (;;) {
-        RTOS_PORT_ENTER_CRITICAL();
-        if (queue->is_initialized == 0U) {
-            RTOS_PORT_EXIT_CRITICAL();
-            return RTOS_ERR_PARAM;
-        }
         if (queue->count < queue->capacity) {
             queue_storage_push(queue, item, (uint8_t)to_front);
             queue->count++;
             RTOS_PORT_EXIT_CRITICAL();
             return RTOS_OK;
         }
-        cur = rtos_kernel.current_tcb;
-        cur->wait_node.transfer_buf = (void *)item;
-        cur->wait_node.transfer_size = queue->item_size;
-        cur->wait_node.to_front = (uint8_t)to_front;
-        if (rtos_internal_block_current_on((void *)queue, &queue->send_wait_head, timeout) !=
-            RTOS_OK) {
+        if (timeout == RTOS_NO_WAIT) {
             RTOS_PORT_EXIT_CRITICAL();
-            return RTOS_ERR_SCHED; /* 未入链, 无需清理 */
+            return RTOS_ERR_TIMEOUT;
         }
-        RTOS_PORT_EXIT_CRITICAL();
+        const rtos_status_t block_status = rtos_internal_block_permitted();
+        if (block_status != RTOS_OK) {
+            RTOS_PORT_EXIT_CRITICAL();
+            return block_status;
+        }
 
-        cur = rtos_kernel.current_tcb;
-        if (cur->wait_result != RTOS_OK) {
-            return cur->wait_result;
+        rtos_tcb_t *const task = rtos_kernel.current_tcb;
+        task->wait_node.transfer_buf = (void *)item;
+        task->wait_node.transfer_size = queue->item_size;
+        task->wait_node.to_front = (uint8_t)to_front;
+        const rtos_status_t status =
+            rtos_internal_block_current_on((void *)queue, &queue->send_wait_head, timeout);
+        RTOS_PORT_EXIT_CRITICAL();
+        if (status != RTOS_OK) {
+            return status;
         }
-        if (cur->wait_node.transfer_buf == NULL) {
-            return RTOS_OK; /* 消息已被接收者直传取走 */
+
+        const rtos_status_t result = task->wait_result;
+        if ((result != RTOS_OK) || (task->wait_node.transfer_buf == NULL)) {
+            return result;
+        }
+
+        /* 已恢复运行但仍持有传输缓冲区时，按原相对超时重试。 */
+        RTOS_PORT_ENTER_CRITICAL();
+        if (queue->is_initialized == 0U) {
+            RTOS_PORT_EXIT_CRITICAL();
+            return RTOS_ERR_PARAM;
         }
     }
 }
 
 static inline rtos_tick_t queue_remaining_until(rtos_tick_t deadline)
 {
-    /* Unsigned subtraction preserves deadlines that cross the tick rollover. */
-    const rtos_tick_t remaining = deadline - rtos_kernel.tick_count;
-    return (remaining <= (rtos_tick_t)INT32_MAX) ? remaining : RTOS_NO_WAIT;
+    const rtos_tick_t remaining = RTOS_INTERNAL_TICK_DISTANCE(deadline, rtos_kernel.tick_count);
+    return (remaining <= RTOS_INTERNAL_TICK_MAX_FINITE) ? remaining : RTOS_NO_WAIT;
 }
 
 static rtos_status_t queue_recv(rtos_queue_t *queue, void *item, rtos_tick_t timeout,
@@ -316,66 +277,9 @@ static rtos_status_t queue_recv(rtos_queue_t *queue, void *item, rtos_tick_t tim
     }
 
     RTOS_INTERNAL_OBJECT_ACCESS_HOOK(queue, 4U);
-    RTOS_PORT_ENTER_CRITICAL();
-    /* An allowed ISR may deinitialize the still-live storage after the fast
-     * precheck. Revalidate with exclusion before any state access or wait. */
-    if (queue->is_initialized == 0U) {
-        RTOS_PORT_EXIT_CRITICAL();
-        return RTOS_ERR_PARAM;
-    }
-
-    /* 情况1: 队列有消息 -> 直接出队 */
-    if (queue->count > 0U) {
-        queue_storage_pop(queue, item);
-        queue->count--;
-        /* 出队后腾出空位: 若有发送等待者, 直接把其消息拷入环形缓冲(代入队),
-         * 唤醒发送者(其 transfer_buf 置 NULL 表示已代办, 无需重试)。 */
-        queue_wake_sender_on_free_slot(queue);
-        RTOS_PORT_EXIT_CRITICAL();
-        return RTOS_OK;
-    }
-
-    /* 情况2: 队列空且不等待 */
-    if (deadline != NULL) {
-        timeout = queue_remaining_until(*deadline);
-    }
-    if (timeout == RTOS_NO_WAIT) {
-        RTOS_PORT_EXIT_CRITICAL();
-        return RTOS_ERR_TIMEOUT;
-    }
-
-    /* [缺陷修复 SD-1] 挂起期间禁止阻塞(详见 rtos_internal.h 的守卫说明) */
-    if (rtos_internal_block_permitted() != RTOS_OK) {
-        RTOS_PORT_EXIT_CRITICAL();
-        return RTOS_ERR_SCHED;
-    }
-
-    /* 情况3: 队列空 -> 阻塞接收者(保留接收缓冲以供直接交付) */
-    rtos_tcb_t *cur = rtos_kernel.current_tcb;
-    cur->wait_node.transfer_buf = item; /* 存接收缓冲指针 */
-    cur->wait_node.transfer_size = queue->item_size;
-    if (rtos_internal_block_current_on((void *)queue, &queue->recv_wait_head, timeout) !=
-        RTOS_OK) {
-        RTOS_PORT_EXIT_CRITICAL();
-        return RTOS_ERR_SCHED; /* 未入链, 无需清理 */
-    }
-    RTOS_PORT_EXIT_CRITICAL();
-
-    /* 被唤醒:
-     * - transfer_buf==NULL: 发送者已直传拷贝到 item，直接返回成功。
-     * - wait_result!=OK: 超时或对象删除，返回错误。
-     * - 否则: 消息可能被其他任务偷走, 重试出队, 若仍空则重新阻塞。 */
-    cur = rtos_kernel.current_tcb;
-    if (cur->wait_result != RTOS_OK) {
-        return cur->wait_result;
-    }
-    if (cur->wait_node.transfer_buf == NULL) {
-        return RTOS_OK; /* 消息已由发送者直传到 item */
-    }
-
-    /* 重试出队: 若消息被偷则重新阻塞, 而非返回错误 */
     for (;;) {
         RTOS_PORT_ENTER_CRITICAL();
+        /* 首次进入和防御性重试都需要重新校验队列是否有效。 */
         if (queue->is_initialized == 0U) {
             RTOS_PORT_EXIT_CRITICAL();
             return RTOS_ERR_PARAM;
@@ -383,34 +287,36 @@ static rtos_status_t queue_recv(rtos_queue_t *queue, void *item, rtos_tick_t tim
         if (queue->count > 0U) {
             queue_storage_pop(queue, item);
             queue->count--;
-            /* 出队腾出的空位交给阻塞中的发送者(按 to_front 意图代办入队) */
             queue_wake_sender_on_free_slot(queue);
             RTOS_PORT_EXIT_CRITICAL();
             return RTOS_OK;
         }
         if (deadline != NULL) {
             timeout = queue_remaining_until(*deadline);
-            if (timeout == RTOS_NO_WAIT) {
-                RTOS_PORT_EXIT_CRITICAL();
-                return RTOS_ERR_TIMEOUT;
-            }
         }
-        cur = rtos_kernel.current_tcb;
-        cur->wait_node.transfer_buf = item;
-        cur->wait_node.transfer_size = queue->item_size;
-        if (rtos_internal_block_current_on((void *)queue, &queue->recv_wait_head, timeout) !=
-            RTOS_OK) {
+        if (timeout == RTOS_NO_WAIT) {
             RTOS_PORT_EXIT_CRITICAL();
-            return RTOS_ERR_SCHED; /* 未入链, 无需清理 */
+            return RTOS_ERR_TIMEOUT;
         }
-        RTOS_PORT_EXIT_CRITICAL();
+        const rtos_status_t block_status = rtos_internal_block_permitted();
+        if (block_status != RTOS_OK) {
+            RTOS_PORT_EXIT_CRITICAL();
+            return block_status;
+        }
 
-        cur = rtos_kernel.current_tcb;
-        if (cur->wait_result != RTOS_OK) {
-            return cur->wait_result;
+        rtos_tcb_t *const task = rtos_kernel.current_tcb;
+        task->wait_node.transfer_buf = item;
+        task->wait_node.transfer_size = queue->item_size;
+        const rtos_status_t status =
+            rtos_internal_block_current_on((void *)queue, &queue->recv_wait_head, timeout);
+        RTOS_PORT_EXIT_CRITICAL();
+        if (status != RTOS_OK) {
+            return status;
         }
-        if (cur->wait_node.transfer_buf == NULL) {
-            return RTOS_OK; /* 消息已由发送者直传到 item */
+
+        const rtos_status_t result = task->wait_result;
+        if ((result != RTOS_OK) || (task->wait_node.transfer_buf == NULL)) {
+            return result;
         }
     }
 }

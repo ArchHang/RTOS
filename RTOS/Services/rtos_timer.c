@@ -28,11 +28,12 @@
 #include "rtos_queue.h"
 #include "rtos_sched.h"
 #include "rtos_task.h"
+#include "rtos_tick_internal.h"
 
 /* ============================== 内部数据 ============================== */
 
 /** @brief 定时器命令类型。 */
-typedef enum {
+typedef enum timer_cmd_type {
     TIMER_CMD_START = 1,
     TIMER_CMD_STOP = 2,
     TIMER_CMD_CHANGE_PERIOD = 3,
@@ -40,16 +41,18 @@ typedef enum {
 } timer_cmd_type_t;
 
 /** @brief 定时器命令结构(通过队列发送)。 */
-typedef struct {
-    timer_cmd_type_t type;
+typedef struct timer_cmd {
     rtos_timer_t *timer;
+    timer_cmd_type_t type;
     rtos_tick_t new_period; /* 仅 CHANGE_PERIOD 使用 */
     uint32_t generation;
 } timer_cmd_t;
 
-/** @brief 命令队列存储区。 */
-#define TIMER_CMD_QUEUE_LEN 16U
-static timer_cmd_t s_cmd_storage[TIMER_CMD_QUEUE_LEN];
+enum {
+    TIMER_COMMAND_QUEUE_CAPACITY = 16U,
+    TIMER_COMMAND_TIMEOUT_TICKS = 100U,
+};
+static timer_cmd_t s_cmd_storage[TIMER_COMMAND_QUEUE_CAPACITY];
 
 /** @brief 命令队列对象。 */
 static rtos_queue_t s_cmd_queue;
@@ -66,27 +69,18 @@ static uint8_t s_inited = 0U;
 
 /* ============================== 内部函数 ============================== */
 
-/* [bug fix BUG-1] expire_tick 全部改带符号差值比较(回绕安全, 与 rtos_sched.c 同源):
- * 原无符号比较下, period=0xFFFFFFFF 的周期定时器 expire 回绕成 now-1 → 每个 tick
- * 都"到期" → 回调 1kHz 风暴; 回绕点附近 start 的正常定时器可被延迟最长 24 天。 */
-static inline int32_t timer_tick_diff(rtos_tick_t a, rtos_tick_t b)
-{
-    return (int32_t)(a - b);
-}
-
 /**
  * @brief 将定时器按 expire_tick 升序插入活跃链表。
  */
 static void timer_active_insert(rtos_timer_t *timer)
 {
-    rtos_tick_t now = rtos_kernel.tick_count;
+    const rtos_tick_t now = rtos_kernel.tick_count;
+    const uint32_t key = RTOS_INTERNAL_TICK_ORDER_KEY(timer->expire_tick, now);
     rtos_timer_t *cur = s_active_head;
     rtos_timer_t *prev = NULL;
 
-    /* 以当前时刻为共同基准，过期节点先于未来节点。直接比较两到期时刻
-     * 在一个已过期、另一个周期接近 2^31 时可能越过有符号半平面。 */
-    while ((cur != NULL) &&
-           (timer_tick_diff(cur->expire_tick, now) <= timer_tick_diff(timer->expire_tick, now))) {
+    /* 同一基准保证即使过期节点与远期节点相隔半圈以上，顺序仍正确。 */
+    while ((cur != NULL) && (RTOS_INTERNAL_TICK_ORDER_KEY(cur->expire_tick, now) <= key)) {
         prev = cur;
         cur = cur->next;
     }
@@ -122,6 +116,16 @@ static void timer_active_remove(rtos_timer_t *timer)
     timer->is_active = 0U;
 }
 
+static void restart_timer(rtos_timer_t *timer)
+{
+    if (timer->is_active != 0U) {
+        timer_active_remove(timer);
+    }
+    timer->deactivated = 0U;
+    timer->expire_tick = rtos_kernel.tick_count + timer->period;
+    timer_active_insert(timer);
+}
+
 /**
  * @brief 取出一个到期定时器(临界区内调用)。
  * @details 回调中的 start 可以修改活跃链表，因此不可再复用 next 串接
@@ -130,7 +134,7 @@ static void timer_active_remove(rtos_timer_t *timer)
 static rtos_timer_t *timer_take_expired(void)
 {
     rtos_tick_t now = rtos_kernel.tick_count;
-    if ((s_active_head != NULL) && (timer_tick_diff(s_active_head->expire_tick, now) <= 0)) {
+    if ((s_active_head != NULL) && RTOS_INTERNAL_TICK_IS_DUE(s_active_head->expire_tick, now)) {
         rtos_timer_t *t = s_active_head;
         timer_active_remove(t);
         return t;
@@ -162,8 +166,9 @@ static void timer_reinsert_periodic(rtos_timer_t *t, rtos_tick_t previous_expire
     if ((t->is_initialized != 0U) && (t->mode == RTOS_TIMER_PERIODIC) &&
         (t->deactivated == 0U) && (t->is_active == 0U)) {
         rtos_tick_t next_expire = previous_expire + t->period;
-        if (timer_tick_diff(next_expire, now) <= 0) {
-            uint32_t missed = (now - next_expire) / t->period + 1U;
+        if (RTOS_INTERNAL_TICK_IS_DUE(next_expire, now)) {
+            const uint32_t missed =
+                RTOS_INTERNAL_TICK_DISTANCE(now, next_expire) / t->period + 1U;
             next_expire += missed * t->period;
         }
         t->expire_tick = next_expire;
@@ -236,7 +241,7 @@ static rtos_status_t timer_send_cmd(timer_cmd_type_t type, rtos_timer_t *timer,
     }
 
     /* 中断中不阻塞 */
-    const rtos_tick_t timeout = in_isr ? RTOS_NO_WAIT : 100U;
+    const rtos_tick_t timeout = in_isr ? RTOS_NO_WAIT : (rtos_tick_t)TIMER_COMMAND_TIMEOUT_TICKS;
     return rtos_queue_send(&s_cmd_queue, &cmd, timeout, RTOS_FALSE);
 }
 
@@ -256,7 +261,8 @@ rtos_status_t rtos_timer_init(void)
         return RTOS_ERR_ALREADY;
     }
     rtos_status_t st =
-        rtos_queue_init(&s_cmd_queue, s_cmd_storage, sizeof(timer_cmd_t), TIMER_CMD_QUEUE_LEN);
+        rtos_queue_init(&s_cmd_queue, s_cmd_storage, (uint32_t)sizeof(timer_cmd_t),
+                        (uint32_t)TIMER_COMMAND_QUEUE_CAPACITY);
     if (st != RTOS_OK) {
         RTOS_PORT_EXIT_CRITICAL();
         return st;
@@ -280,13 +286,9 @@ rtos_status_t rtos_timer_init(void)
 rtos_status_t rtos_timer_create(rtos_timer_t *timer, const char *name, rtos_timer_cb_t callback,
                                 void *arg, rtos_tick_t period, rtos_timer_mode_t mode)
 {
-    if ((timer == NULL) || (callback == NULL) || (period == 0U) ||
-        ((mode != RTOS_TIMER_ONE_SHOT) && (mode != RTOS_TIMER_PERIODIC))) {
-        return RTOS_ERR_PARAM;
-    }
-    /* [bug fix BUG-1] 周期必须落在带符号差值可表示域内(2^31), 否则 expire_tick
-     * 回绕后到期判断/排序错乱(周期定时器以 1kHz 风暴执行)。 */
-    if (period >= 0x80000000U) {
+    if ((timer == NULL) || (callback == NULL)
+        || (period == 0U) || (period > RTOS_INTERNAL_TICK_MAX_FINITE)
+        || ((mode != RTOS_TIMER_ONE_SHOT) && (mode != RTOS_TIMER_PERIODIC))) {
         return RTOS_ERR_PARAM;
     }
     /* 首次 storage 可以未清零：通过已知活跃对象的地址查重，不能读取
@@ -303,7 +305,7 @@ rtos_status_t rtos_timer_create(rtos_timer_t *timer, const char *name, rtos_time
             return RTOS_ERR_ALREADY;
         }
     }
-    memset(timer, 0, sizeof(*timer));
+    (void)memset(timer, 0, sizeof(*timer));
     s_generation++;
     if (s_generation == 0U) {
         s_generation++;
@@ -322,7 +324,7 @@ rtos_status_t rtos_timer_create(rtos_timer_t *timer, const char *name, rtos_time
 
 rtos_status_t rtos_timer_start(rtos_timer_t *timer)
 {
-    if ((timer == NULL) || (timer->is_initialized == 0U)) {
+    if (timer == NULL) {
         return RTOS_ERR_PARAM;
     }
     return timer_send_cmd(TIMER_CMD_START, timer, 0U);
@@ -330,7 +332,7 @@ rtos_status_t rtos_timer_start(rtos_timer_t *timer)
 
 rtos_status_t rtos_timer_stop(rtos_timer_t *timer)
 {
-    if ((timer == NULL) || (timer->is_initialized == 0U)) {
+    if (timer == NULL) {
         return RTOS_ERR_PARAM;
     }
     return timer_send_cmd(TIMER_CMD_STOP, timer, 0U);
@@ -338,15 +340,7 @@ rtos_status_t rtos_timer_stop(rtos_timer_t *timer)
 
 rtos_status_t rtos_timer_change_period(rtos_timer_t *timer, rtos_tick_t period)
 {
-    if ((timer == NULL) || (timer->is_initialized == 0U) || (period == 0U)) {
-        return RTOS_ERR_PARAM;
-    }
-    /* [缺陷修复 TM-1] 与 rtos_timer_create 同口径的上界校验, 原实现遗漏。
-     * 缺此校验时 change_period(0xFFFFFFFF) 会让 expire_tick = now + period
-     * 回绕到过去, 周期定时器每一轮服务循环都判定为"已到期"并被重插回过去
-     * → 回调风暴(真机实测: 100ms 内触发 100 次, 即 1kHz)。
-     * create 的注释已写明该风险, 本处属于同一不变式的漏检。 */
-    if (period >= 0x80000000U) {
+    if ((timer == NULL) || (period == 0U) || (period > RTOS_INTERNAL_TICK_MAX_FINITE)) {
         return RTOS_ERR_PARAM;
     }
     return timer_send_cmd(TIMER_CMD_CHANGE_PERIOD, timer, period);
@@ -354,7 +348,7 @@ rtos_status_t rtos_timer_change_period(rtos_timer_t *timer, rtos_tick_t period)
 
 rtos_status_t rtos_timer_delete(rtos_timer_t *timer)
 {
-    if ((timer == NULL) || (timer->is_initialized == 0U)) {
+    if (timer == NULL) {
         return RTOS_ERR_PARAM;
     }
     return timer_send_cmd(TIMER_CMD_DELETE, timer, 0U);
@@ -418,42 +412,26 @@ static rtos_status_t timer_handle_cmd(const timer_cmd_t *cmd)
 
     switch (cmd->type) {
         case TIMER_CMD_START:
-            /* 若已在活跃链表，先移除 */
-            if (t->is_active) {
-                timer_active_remove(t);
-            }
-            t->deactivated = 0U; /* 重新启动: 清掉上一次回调留下的停用标记 */
-            t->expire_tick = rtos_kernel.tick_count + t->period;
-            timer_active_insert(t);
+            restart_timer(t);
             break;
 
         case TIMER_CMD_STOP:
-            if (t->is_active) {
+            if (t->is_active != 0U) {
                 timer_active_remove(t);
             }
-            /* [缺陷修复 TC-1] 若本命令来自定时器回调内部(此刻该定时器已被
-             * collect 摘链, is_active==0, 上面的摘链是空操作), 必须留下标记,
-             * 否则随后的 timer_reinsert_periodic 会把它重新插回活跃链表 ——
-             * 回调里 stop 自己完全无效。 */
-            if ((t->is_initialized != 0U) && (t->is_active == 0U)) {
-                t->deactivated = 1U;
-            }
+            /* 回调期间节点已脱链。标记仍须阻止周期重插。 */
+            t->deactivated = 1U;
             break;
 
         case TIMER_CMD_CHANGE_PERIOD:
-            if (t->is_active) {
-                timer_active_remove(t);
-                t->period = cmd->new_period;
-                t->deactivated = 0U; /* 改周期即重新计时: 停用标记作废 */
-                t->expire_tick = rtos_kernel.tick_count + t->period;
-                timer_active_insert(t);
-            } else {
-                t->period = cmd->new_period;
+            t->period = cmd->new_period;
+            if (t->is_active != 0U) {
+                restart_timer(t);
             }
             break;
 
         case TIMER_CMD_DELETE:
-            if (t->is_active) {
+            if (t->is_active != 0U) {
                 timer_active_remove(t);
             }
             t->is_initialized = 0U;

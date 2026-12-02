@@ -26,6 +26,7 @@
 #include "rtos_internal.h"
 #include "rtos_perf.h"
 #include "rtos_task.h"
+#include "rtos_tick_internal.h"
 
 /* ============================== 内核全局实例 ============================== */
 
@@ -159,16 +160,6 @@ static bool ready_list_rotate(rtos_prio_t prio)
     return true;
 }
 
-/* ============================== Tick 回绕安全比较 ============================== */
-/* tick 为 32 位无符号, 1kHz 下约 49.7 天回绕。全部到期/排序比较必须用带符号差值
- * (模 2^32 减法取半平面), 约定单次延时/超时/周期 < 2^31 tick。
- * [bug fix] 原实现用无符号比较: 跨回绕的延时会被排到链首并在下一个 tick 立即
- * "到期"(如 delay(0xFFFFFF00)); 无符号排序在回绕点附近彻底错乱。 */
-static inline int32_t sched_tick_after(rtos_tick_t a, rtos_tick_t b)
-{
-    return (int32_t)(a - b);
-}
-
 /**
  * @brief 将任务按 wake_tick 升序插入延时链表。
  *
@@ -220,7 +211,8 @@ static void delay_list_insert(rtos_tcb_t *tcb)
     }
 
     /* ---- 快路径 3: 新唤醒点不早于表尾 → O(1) 追加 ---- */
-    if (sched_tick_after(tcb->wake_tick, tail->wake_tick) >= 0) {
+    if (RTOS_INTERNAL_TICK_DISTANCE(tcb->wake_tick, tail->wake_tick)
+        <= RTOS_INTERNAL_TICK_MAX_FINITE) {
         tcb->next_ready = NULL;
         tcb->prev_ready = tail;
         tail->next_ready = tcb;
@@ -242,7 +234,7 @@ static void delay_list_insert(rtos_tcb_t *tcb)
         rtos_tcb_t *prev = NULL;
         rtos_tcb_t *cur = head;
 
-        while ((cur != NULL) && (sched_tick_after(cur->wake_tick, tcb->wake_tick) <= 0)) {
+        while ((cur != NULL) && RTOS_INTERNAL_TICK_IS_DUE(cur->wake_tick, tcb->wake_tick)) {
             prev = cur;
             cur = cur->next_ready;
         }
@@ -389,7 +381,7 @@ static __attribute__((noinline)) void process_delayed_tasks(rtos_tcb_t *tcb, rto
         tcb->state = RTOS_TASK_READY;
         ready_list_push_tail(tcb);
         tcb = rtos_kernel.delay_head;
-    } while ((tcb != NULL) && (sched_tick_after(tcb->wake_tick, now) <= 0));
+    } while ((tcb != NULL) && RTOS_INTERNAL_TICK_IS_DUE(tcb->wake_tick, now));
 }
 
 /* ============================== 公共 API 实现 ============================== */
@@ -529,10 +521,8 @@ void rtos_sched_block(rtos_tcb_t *tcb, rtos_tick_t ticks)
     /* [bug fix BUG-1] 超过带符号差值可表示域(2^31)的延时统一钳制为永久阻塞:
      * 否则 wake_tick 回绕后带符号差为负, 任务下一个 tick 立即"到期" ——
      * delay(0xFFFFFF00) 本意睡 49.7 天, 实际 1ms 就醒。
-     * [缺陷修复 BD-1] 边界取 `> 0x7FFFFFFF`: 判据 sched_tick_after 是**带符号
-     * 差值**, 0x7FFFFFFF 恰在该域内(差值 > 0, 语义正确), 原式 `> 0x7FFFFFFE`
-     * 把它多钳了一格 —— delay(0x7FFFFFFF)(约 24.8 天)会变成永久阻塞且永不唤醒。 */
-    if ((ticks == RTOS_WAIT_FOREVER) || (ticks > 0x7FFFFFFFU)) {
+     * 有限边界含 0x7FFFFFFF。RTOS_WAIT_FOREVER 属于同一个超范围分支。 */
+    if (ticks > RTOS_INTERNAL_TICK_MAX_FINITE) {
         tcb->wake_tick = 0xFFFFFFFFU; /* 永久阻塞: 不入延时表 */
         tcb->state = RTOS_TASK_BLOCKED;
     } else {
@@ -588,7 +578,7 @@ void rtos_sched_tick(void)
 
     /* The no-expiration path does not enter the due handler's stack frame. */
     rtos_tcb_t *const first = rtos_kernel.delay_head;
-    if ((first != NULL) && (sched_tick_after(first->wake_tick, now) <= 0)) {
+    if ((first != NULL) && RTOS_INTERNAL_TICK_IS_DUE(first->wake_tick, now)) {
         process_delayed_tasks(first, now);
     }
 

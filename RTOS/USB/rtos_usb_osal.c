@@ -85,11 +85,10 @@ static rtos_usb_timer_t s_timer_pool[RTOS_CONFIG_USB_OSAL_TIMER_COUNT];
 
 /* ============================== ISR 注册表 ============================== */
 
-typedef struct {
-    uint32_t irqn;
+typedef struct rtos_usb_isr_entry {
     rtos_usb_isr_handler_t handler;
     void *arg;
-    uint8_t used;
+    uint32_t irqn;
 } rtos_usb_isr_entry_t;
 
 static rtos_usb_isr_entry_t s_isr_table[RTOS_CONFIG_USB_ISR_TABLE_SIZE];
@@ -214,7 +213,9 @@ rtos_status_t rtos_usb_init(void)
     memset(s_mq_pool, 0, sizeof(s_mq_pool));
     memset(s_thread_pool, 0, sizeof(s_thread_pool));
     memset(s_timer_pool, 0, sizeof(s_timer_pool));
-    memset(s_isr_table, 0, sizeof(s_isr_table));
+    for (uint32_t index = 0U; index < RTOS_CONFIG_USB_ISR_TABLE_SIZE; ++index) {
+        s_isr_table[index].handler = NULL;
+    }
 
     rtos_status_t st =
         rtos_mempool_init(&s_small_pool, s_small_heap, USB_SMALL_BLOCK_SIZE, USB_SMALL_BLOCK_COUNT);
@@ -229,6 +230,18 @@ rtos_status_t rtos_usb_init(void)
 
 /* ============================== ISR 注册与分发 ============================== */
 
+/* 调用方持内核临界区。映射只追加或覆盖，首个空槽之后没有已登记的键。 */
+static rtos_usb_isr_entry_t *find_isr_entry(uint32_t irqn)
+{
+    for (uint32_t index = 0U; index < RTOS_CONFIG_USB_ISR_TABLE_SIZE; ++index) {
+        rtos_usb_isr_entry_t *const entry = &s_isr_table[index];
+        if ((entry->handler == NULL) || (entry->irqn == irqn)) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
 rtos_status_t rtos_usb_register_isr(uint32_t irqn, rtos_usb_isr_handler_t handler, void *arg)
 {
     if (handler == NULL) {
@@ -237,26 +250,16 @@ rtos_status_t rtos_usb_register_isr(uint32_t irqn, rtos_usb_isr_handler_t handle
 
     RTOS_ASSERT_ISR_OK();
     RTOS_PORT_ENTER_CRITICAL();
-    for (uint32_t i = 0U; i < RTOS_CONFIG_USB_ISR_TABLE_SIZE; i++) {
-        if ((s_isr_table[i].used != 0U) && (s_isr_table[i].irqn == irqn)) {
-            s_isr_table[i].handler = handler;
-            s_isr_table[i].arg = arg;
-            RTOS_PORT_EXIT_CRITICAL();
-            return RTOS_OK;
-        }
+    rtos_usb_isr_entry_t *const entry = find_isr_entry(irqn);
+    if (entry == NULL) {
+        RTOS_PORT_EXIT_CRITICAL();
+        return RTOS_ERR_NO_MEM;
     }
-    for (uint32_t i = 0U; i < RTOS_CONFIG_USB_ISR_TABLE_SIZE; i++) {
-        if (s_isr_table[i].used == 0U) {
-            s_isr_table[i].irqn = irqn;
-            s_isr_table[i].handler = handler;
-            s_isr_table[i].arg = arg;
-            s_isr_table[i].used = 1U;
-            RTOS_PORT_EXIT_CRITICAL();
-            return RTOS_OK;
-        }
-    }
+    entry->irqn = irqn;
+    entry->arg = arg;
+    entry->handler = handler;
     RTOS_PORT_EXIT_CRITICAL();
-    return RTOS_ERR_NO_MEM;
+    return RTOS_OK;
 }
 
 void rtos_usb_irq_dispatch(uint32_t irqn)
@@ -265,19 +268,16 @@ void rtos_usb_irq_dispatch(uint32_t irqn)
     rtos_usb_isr_handler_t handler = NULL;
     void *arg = NULL;
     RTOS_PORT_ENTER_CRITICAL();
-    for (uint32_t i = 0U; i < RTOS_CONFIG_USB_ISR_TABLE_SIZE; i++) {
-        const rtos_usb_isr_entry_t *entry = &s_isr_table[i];
-        if ((entry->used != 0U) && (entry->irqn == irqn)) {
-            handler = entry->handler;
+    const rtos_usb_isr_entry_t *const entry = find_isr_entry(irqn);
+    if ((entry != NULL) && (entry->handler != NULL)) {
+        handler = entry->handler;
 #if defined(RTOS_HIL_AUDIT_PENDSV)
-            extern void audit_usb_irq_pair_inject(uint32_t key);
-            audit_usb_irq_pair_inject(irqn);
+        extern void audit_usb_irq_pair_inject(uint32_t key);
+        audit_usb_irq_pair_inject(irqn);
 #endif
-            arg = entry->arg;
-            break;
-        }
+        arg = entry->arg;
     }
-    /* The callback may call RTOS APIs and owns its own interrupt latency budget. */
+    /* 回调可以调用 RTOS API，应在恢复进入时的中断屏蔽后执行。 */
     RTOS_PORT_EXIT_CRITICAL();
     if (handler != NULL) {
         handler(arg);

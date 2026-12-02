@@ -375,6 +375,30 @@ void audit_usb_irq_pair_inject(uint32_t key)
     }
 }
 
+static void check_usb_irq_table_capacity(void)
+{
+    uint32_t registered_count = 1U;
+    for (uint32_t index = 1U; index < RTOS_CONFIG_USB_ISR_TABLE_SIZE; ++index) {
+        const rtos_status_t status =
+            rtos_usb_register_isr(AUDIT_USB_IRQ_PAIR_KEY + index,
+                                  irq_pair_initial_handler,
+                                  &s_irq_pair_initial_arg);
+        if (status == RTOS_OK) {
+            ++registered_count;
+        }
+    }
+    report("usb_irq_table_fills", registered_count, RTOS_CONFIG_USB_ISR_TABLE_SIZE);
+
+    const uint32_t unused_key = AUDIT_USB_IRQ_PAIR_KEY + RTOS_CONFIG_USB_ISR_TABLE_SIZE;
+    const rtos_status_t status =
+        rtos_usb_register_isr(unused_key, irq_pair_initial_handler, &s_irq_pair_initial_arg);
+    report("usb_irq_table_rejects_new_key", (status == RTOS_ERR_NO_MEM) ? 1U : 0U, 1U);
+
+    const uint32_t previous_calls = s_irq_pair_initial_calls;
+    rtos_usb_irq_dispatch(unused_key);
+    report("usb_irq_table_ignores_unknown_key", s_irq_pair_initial_calls, previous_calls);
+}
+
 static void usb_irq_pair_checks(void)
 {
     bool is_irq_pair_available = (NVIC_GetEnableIRQ(EXTI0_IRQn) == 0U)
@@ -387,6 +411,9 @@ static void usb_irq_pair_checks(void)
     if (!is_irq_pair_available || (status != RTOS_OK)) {
         return;
     }
+
+    /* 后续 EXTI 回归同时验证登记表已满时仍可更换原有映射。 */
+    check_usb_irq_table_capacity();
 
     uint32_t high_priority = NVIC_GetPriority(EXTI0_IRQn);
     uint32_t low_priority = NVIC_GetPriority(EXTI1_IRQn);

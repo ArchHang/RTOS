@@ -13,12 +13,14 @@
  *          任务通知: 轻量级同步，无独立对象，直接写 TCB 字段。
  */
 #include "rtos_task.h"
-#include "rtos_sched.h"
-#include "rtos_internal.h"
-#include "rtos_perf.h"
-#include "rtos_heap.h"
+
 #include <stdbool.h>
 #include <string.h>
+
+#include "rtos_heap.h"
+#include "rtos_internal.h"
+#include "rtos_perf.h"
+#include "rtos_sched.h"
 
 /** @brief 通知状态枚举(内部)。 */
 #define NOTIFY_IDLE 0U
@@ -39,8 +41,25 @@ static rtos_tcb_t *s_pending_free_list = NULL;
 static uint32_t s_pending_free_count;
 
 enum {
-    TASK_REGISTRY_BUCKET_COUNT = 16U
+    TASK_REGISTRY_BUCKET_COUNT = 16U,
+    /* 初始帧、FPU 异常现场及进入任务后的调用余量，单位为 32 位栈字。 */
+    TASK_MIN_STACK_WORDS = 96U,
 };
+
+typedef struct task_create_config {
+    rtos_tcb_t *tcb;
+    rtos_stack_t *stack_buffer;
+    rtos_task_func_t entry;
+    void *arg;
+    const char *name;
+    uint32_t stack_size;
+    rtos_prio_t priority;
+    rtos_bool_t is_static;
+} task_create_config_t;
+
+#if defined(RTOS_HIL_AUDIT_PENDSV)
+void audit_task_constructing_hook(rtos_tcb_t *tcb);
+#endif
 
 static rtos_tcb_t *s_task_registry[TASK_REGISTRY_BUCKET_COUNT];
 
@@ -202,94 +221,101 @@ void rtos_task_exit_handler(void)
     } /* 永不执行到此 */
 }
 
-/* ============================== 公共 API ============================== */
-
-/**
- * @brief 创建任务的核心实现(共享于静态与动态两条路径)。
- * @details 已假定 tcb/stack_buf/stack_size 等参数合法。仅负责:
- *          - TCB 字段初始化
- *          - 栈初始化(伪硬件帧)
- *          - 加入就绪表与性能监视器
- *          - 必要时触发抢占
- */
-static rtos_status_t task_create_core(rtos_tcb_t *tcb, rtos_stack_t *stack_buf, uint32_t stack_size,
-                                      rtos_task_func_t entry, void *arg, rtos_prio_t priority,
-                                      const char *name, rtos_bool_t is_static, rtos_tcb_t **publish)
+static rtos_status_t reserve_task_storage(const task_create_config_t *config)
 {
+    rtos_tcb_t *const tcb = config->tcb;
     RTOS_PORT_ENTER_CRITICAL();
-    rtos_status_t status = task_reserve_check(tcb, stack_buf, stack_size, is_static);
+    const rtos_status_t status =
+        task_reserve_check(tcb, config->stack_buffer, config->stack_size, config->is_static);
     if (status != RTOS_OK) {
         RTOS_PORT_EXIT_CRITICAL();
         return status;
     }
-    /* 初始化 TCB */
-    memset(tcb, 0, sizeof(*tcb));
-    tcb->is_static = is_static;
-    tcb->priority = priority;
-    tcb->base_priority = priority;
+
+    /* 尚未完成的任务仅登记地址范围，防止并发构造复用 TCB 或栈。 */
+    (void)memset(tcb, 0, sizeof(*tcb));
+    tcb->is_static = config->is_static;
+    tcb->priority = config->priority;
+    tcb->base_priority = config->priority;
     tcb->state = RTOS_TASK_INITIALIZING;
     tcb->task_id = rtos_internal_alloc_task_id();
     tcb->notify_state = NOTIFY_IDLE;
-    tcb->notify_value = 0U;
-    tcb->stack_base = stack_buf;
-    tcb->stack_size = stack_size;
+    tcb->stack_base = config->stack_buffer;
+    tcb->stack_size = config->stack_size;
     const uint32_t bucket = task_registry_bucket(tcb);
     tcb->next_all = s_task_registry[bucket];
     s_task_registry[bucket] = tcb;
     RTOS_PORT_EXIT_CRITICAL();
+    return RTOS_OK;
+}
+
+static void publish_ready_task(rtos_tcb_t *tcb, rtos_tcb_t **task_out)
+{
+    RTOS_PORT_ENTER_CRITICAL();
+    rtos_sched_add_ready(tcb);
+    tcb->state = RTOS_TASK_READY;
+    if (task_out != NULL) {
+        *task_out = tcb;
+    }
+    /* Idle 运行时，同为最低优先级的应用任务也应获得 CPU。 */
+    if ((rtos_kernel.sched_state == RTOS_SCHED_RUNNING)
+        && ((tcb->priority < rtos_kernel.current_tcb->priority)
+            || (rtos_kernel.current_tcb == rtos_kernel.idle_tcb))) {
+        rtos_sched_schedule();
+    }
+    RTOS_PORT_EXIT_CRITICAL();
+}
+
+/* 静态和动态创建共用同一次预留、现场构造和发布。 */
+static rtos_status_t create_task(const task_create_config_t *config, rtos_tcb_t **task_out)
+{
+    const rtos_status_t status = reserve_task_storage(config);
+    if (status != RTOS_OK) {
+        return status;
+    }
+
+    rtos_tcb_t *const tcb = config->tcb;
 #if defined(RTOS_HIL_AUDIT_PENDSV)
-    extern void audit_task_constructing_hook(rtos_tcb_t *tcb);
     audit_task_constructing_hook(tcb);
 #endif
 
-    if (name != NULL) {
-        strncpy(tcb->name, name, RTOS_CONFIG_MAX_TASK_NAME_LEN - 1U);
+    if (config->name != NULL) {
+        /* 截断时补终止符。strncpy 的返回值始终是目标地址。 */
+        (void)strncpy(tcb->name, config->name, RTOS_CONFIG_MAX_TASK_NAME_LEN - 1U);
         tcb->name[RTOS_CONFIG_MAX_TASK_NAME_LEN - 1U] = '\0';
-    } else {
-        tcb->name[0] = '\0';
     }
 
-    /* 初始化栈: 调用移植层把伪现场压入栈 */
-    tcb->top_of_stack = rtos_port_init_stack(stack_buf + stack_size, stack_size, entry, arg);
-
+    tcb->top_of_stack = rtos_port_init_stack(config->stack_buffer + config->stack_size,
+                                           config->stack_size, config->entry, config->arg);
 #if RTOS_CONFIG_CHECK_FOR_STACK_OVERFLOW
     tcb->stack_magic = RTOS_STACK_MAGIC;
 #endif
 #if RTOS_CONFIG_CHECK_FOR_STACK_OVERFLOW == 2
-    *stack_buf = RTOS_INTERNAL_STACK_FILL_WORD;
+    config->stack_buffer[0] = RTOS_INTERNAL_STACK_FILL_WORD;
 #endif
 
-    /* 性能监视器: 初始化任务性能字段, 填充栈水印, 加入注册表。
-     * 必须在加入就绪表前调用(确保任务可运行前已被观测)。
-     * 栈水印与方法2的栈底检查使用同一个模式。 */
+    /* 任务可运行前准备好性能字段和栈水印，构造期间不延长全局临界区。 */
     rtos_perf_on_task_created(tcb);
-
-    /* 加入就绪表(临界区) */
-    RTOS_PORT_ENTER_CRITICAL();
-    rtos_sched_add_ready(tcb);
-    tcb->state = RTOS_TASK_READY;
-    if (publish != NULL) *publish = tcb;
-    /* Idle 运行时，同为最低优先级的应用任务也应获得 CPU。 */
-    if ((rtos_kernel.sched_state == RTOS_SCHED_RUNNING) &&
-        ((priority < rtos_kernel.current_tcb->priority) ||
-         (rtos_kernel.current_tcb == rtos_kernel.idle_tcb))) {
-        rtos_sched_schedule();
-    }
-    RTOS_PORT_EXIT_CRITICAL();
-
+    publish_ready_task(tcb, task_out);
     return RTOS_OK;
 }
 
+/* ============================== 公共 API ============================== */
+
 rtos_status_t rtos_task_create_static(rtos_tcb_t *tcb, rtos_stack_t *stack_buf, uint32_t stack_size,
-                                      rtos_task_func_t entry, void *arg, rtos_prio_t priority,
-                                      const char *name)
+                                     rtos_task_func_t entry, void *arg, rtos_prio_t priority,
+                                     const char *name)
 {
-    if (RTOS_PORT_IN_ISR()) return RTOS_ERR_ISR;
+    if (RTOS_PORT_IN_ISR() != RTOS_FALSE) {
+        return RTOS_ERR_ISR;
+    }
     if ((tcb == NULL) || (stack_buf == NULL) || (entry == NULL)) {
         return RTOS_ERR_NULL;
     }
-    if (((uintptr_t)tcb % _Alignof(rtos_tcb_t)) != 0U ||
-        ((uintptr_t)stack_buf % _Alignof(rtos_stack_t)) != 0U) return RTOS_ERR_PARAM;
+    if (((uintptr_t)tcb % _Alignof(rtos_tcb_t)) != 0U
+        || ((uintptr_t)stack_buf % _Alignof(rtos_stack_t)) != 0U) {
+        return RTOS_ERR_PARAM;
+    }
     if (priority >= RTOS_CONFIG_MAX_PRIORITIES) {
         return RTOS_ERR_PARAM;
     }
@@ -299,7 +325,8 @@ rtos_status_t rtos_task_create_static(rtos_tcb_t *tcb, rtos_stack_t *stack_buf, 
      * 原校验 20 字漏算 FPU 与调用链(实测: 20 字 FPU 任务首次切换即越界写穿
      * heap header, 全系统任务创建静默失败); 40 字在 FPU+深调用链下仍会下溢
      * (实测确认, 溢出钩子触发)。 */
-    if ((stack_size < 96U) || (stack_size > (0x7FFFFFFFU / sizeof(rtos_stack_t)))) {
+    if ((stack_size < TASK_MIN_STACK_WORDS)
+        || (stack_size > ((uint32_t)INT32_MAX / (uint32_t)sizeof(rtos_stack_t)))) {
         return RTOS_ERR_PARAM;
     }
     const size_t stack_bytes = (size_t)stack_size * sizeof(*stack_buf);
@@ -309,14 +336,25 @@ rtos_status_t rtos_task_create_static(rtos_tcb_t *tcb, rtos_stack_t *stack_buf, 
         return RTOS_ERR_PARAM;
     }
 
-    return task_create_core(tcb, stack_buf, stack_size, entry, arg, priority, name,
-                            RTOS_TRUE /* is_static */, NULL);
+    const task_create_config_t config = {
+        .tcb = tcb,
+        .stack_buffer = stack_buf,
+        .entry = entry,
+        .arg = arg,
+        .name = name,
+        .stack_size = stack_size,
+        .priority = priority,
+        .is_static = RTOS_TRUE,
+    };
+    return create_task(&config, NULL);
 }
 
 rtos_status_t rtos_task_create(rtos_tcb_t **tcb_out, uint32_t stack_size, rtos_task_func_t entry,
-                               void *arg, rtos_prio_t priority, const char *name)
+                              void *arg, rtos_prio_t priority, const char *name)
 {
-    if (RTOS_PORT_IN_ISR()) return RTOS_ERR_ISR;
+    if (RTOS_PORT_IN_ISR() != RTOS_FALSE) {
+        return RTOS_ERR_ISR;
+    }
     if ((tcb_out == NULL) || (entry == NULL)) {
         return RTOS_ERR_NULL;
     }
@@ -326,7 +364,7 @@ rtos_status_t rtos_task_create(rtos_tcb_t **tcb_out, uint32_t stack_size, rtos_t
     /* Reject impossible byte counts before multiplication. The allocator
      * accounts for block headers, alignment and current heap pressure. */
     const size_t heap_capacity = RTOS_CONFIG_HEAP_SIZE;
-    if ((stack_size < 96U) || (heap_capacity <= sizeof(rtos_tcb_t))) {
+    if ((stack_size < TASK_MIN_STACK_WORDS) || (heap_capacity <= sizeof(rtos_tcb_t))) {
         return RTOS_ERR_PARAM;
     }
     const size_t maximum_stack_words =
@@ -337,7 +375,7 @@ rtos_status_t rtos_task_create(rtos_tcb_t **tcb_out, uint32_t stack_size, rtos_t
     const uint32_t stack_bytes = stack_size * (uint32_t)sizeof(rtos_stack_t);
 
     /* 从堆分配 TCB */
-    rtos_tcb_t *tcb = task_allocate_storage(sizeof(rtos_tcb_t));
+    rtos_tcb_t *tcb = task_allocate_storage((uint32_t)sizeof(rtos_tcb_t));
     if (tcb == NULL) {
         return RTOS_ERR_NO_MEM;
     }
@@ -349,16 +387,24 @@ rtos_status_t rtos_task_create(rtos_tcb_t **tcb_out, uint32_t stack_size, rtos_t
         return RTOS_ERR_NO_MEM;
     }
 
-    rtos_status_t st = task_create_core(tcb, stack_buf, stack_size, entry, arg, priority, name,
-                                        RTOS_FALSE /* is_static */, tcb_out);
-    if (st != RTOS_OK) {
+    const task_create_config_t config = {
+        .tcb = tcb,
+        .stack_buffer = stack_buf,
+        .entry = entry,
+        .arg = arg,
+        .name = name,
+        .stack_size = stack_size,
+        .priority = priority,
+        .is_static = RTOS_FALSE,
+    };
+    const rtos_status_t status = create_task(&config, tcb_out);
+    if (status != RTOS_OK) {
         /* 失败时回滚堆分配 */
         rtos_heap_free(stack_buf);
         rtos_heap_free(tcb);
-        return st;
     }
 
-    return RTOS_OK;
+    return status;
 }
 
 rtos_status_t rtos_task_delete(rtos_tcb_t *tcb)
