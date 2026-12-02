@@ -100,7 +100,7 @@ static rtos_status_t task_reserve_check(const rtos_tcb_t *tcb, const rtos_stack_
 
 /* Public mutations may only operate on fully constructed live tasks. Lookup
  * first, then inspect the known registry node rather than an arbitrary handle. */
-static rtos_bool_t task_registered(const rtos_tcb_t *tcb)
+rtos_bool_t rtos_internal_task_is_live(const rtos_tcb_t *tcb)
 {
     for (const rtos_tcb_t *task = s_task_registry[task_registry_bucket(tcb)]; task != NULL;
          task = task->next_all) {
@@ -391,7 +391,7 @@ rtos_status_t rtos_task_delete(rtos_tcb_t *tcb)
      * s_pending_free_list 上且 state=DELETED; 若持旧句柄再次 delete, 非自删路径
      * 会立即 heap_free, 新任务复用该内存后 idle 再释放一次 → 释放正在使用的
      * TCB/栈。同款防护顺带拒绝删除 idle(删 idle 后系统进入不可恢复脏态)。 */
-    if (!task_registered(tcb) || tcb->state == RTOS_TASK_DELETED) {
+    if (!rtos_internal_task_is_live(tcb) || tcb->state == RTOS_TASK_DELETED) {
         RTOS_PORT_EXIT_CRITICAL();
         return RTOS_ERR_PARAM;
     }
@@ -592,7 +592,7 @@ rtos_status_t rtos_task_set_priority(rtos_tcb_t *tcb, rtos_prio_t prio)
     }
 
     RTOS_PORT_ENTER_CRITICAL();
-    if (!task_registered(tcb) || (tcb == rtos_kernel.idle_tcb &&
+    if (!rtos_internal_task_is_live(tcb) || (tcb == rtos_kernel.idle_tcb &&
                                   prio != RTOS_CONFIG_MAX_PRIORITIES - 1U)) {
         RTOS_PORT_EXIT_CRITICAL();
         return RTOS_ERR_PARAM;
@@ -649,7 +649,7 @@ rtos_status_t rtos_task_suspend(rtos_tcb_t *tcb)
 
     RTOS_PORT_ENTER_CRITICAL();
     rtos_bool_t self_suspend = (tcb == rtos_kernel.current_tcb);
-    if (!task_registered(tcb) || tcb == rtos_kernel.idle_tcb) {
+    if (!rtos_internal_task_is_live(tcb) || tcb == rtos_kernel.idle_tcb) {
         RTOS_PORT_EXIT_CRITICAL();
         return RTOS_ERR_PARAM;
     }
@@ -717,7 +717,7 @@ rtos_status_t rtos_task_resume(rtos_tcb_t *tcb)
      * 本任务恢复后会再次 add_ready 一个已在环中的节点 → 环形链表前驱指针
      * 被改写 → 同优先级其他任务从调度器中永久消失或 HardFault)。 */
     RTOS_PORT_ENTER_CRITICAL();
-    if (!task_registered(tcb)) {
+    if (!rtos_internal_task_is_live(tcb)) {
         RTOS_PORT_EXIT_CRITICAL();
         return RTOS_ERR_PARAM;
     }
@@ -737,7 +737,7 @@ rtos_status_t rtos_task_notify(rtos_tcb_t *tcb, uint32_t value, rtos_notify_type
     RTOS_ASSERT_ISR_OK(); /* [guard G-3] 违约优先级中断调用时立即捕获 */
 
     RTOS_PORT_ENTER_CRITICAL();
-    if (!task_registered(tcb)) {
+    if (!rtos_internal_task_is_live(tcb)) {
         RTOS_PORT_EXIT_CRITICAL();
         return RTOS_ERR_PARAM;
     }
@@ -861,7 +861,7 @@ static rtos_bool_t task_stack_is_corrupt(const rtos_tcb_t *task)
 static void report_stack_corruption(rtos_tcb_t *task)
 {
     RTOS_PORT_ENTER_CRITICAL();
-    const bool is_corrupt = task_registered(task) != RTOS_FALSE &&
+    const bool is_corrupt = rtos_internal_task_is_live(task) != RTOS_FALSE &&
                             task_stack_is_corrupt(task) != RTOS_FALSE;
     if (is_corrupt) {
         /* 保持借用 TCB 有效，同时允许诊断需要的硬件中断。 */
@@ -872,6 +872,31 @@ static void report_stack_corruption(rtos_tcb_t *task)
     if (is_corrupt) {
         rtos_stack_overflow_hook(task);
         rtos_sched_resume();
+    }
+}
+
+static void inspect_task_stacks(void)
+{
+    rtos_tcb_t *overflowed[RTOS_CONFIG_PERF_TASK_REGISTRY_SIZE];
+
+    for (uint32_t bucket = 0U; bucket < TASK_REGISTRY_BUCKET_COUNT; ++bucket) {
+        uint32_t count = 0U;
+
+        /* The live registry owns lifetime and includes blocked and suspended
+         * tasks. Bound each interrupt mask window to one hash bucket. */
+        RTOS_PORT_ENTER_CRITICAL();
+        for (rtos_tcb_t *task = s_task_registry[bucket]; task != NULL; task = task->next_all) {
+            if (task->state != RTOS_TASK_INITIALIZING &&
+                task_stack_is_corrupt(task) != RTOS_FALSE &&
+                count < RTOS_CONFIG_PERF_TASK_REGISTRY_SIZE) {
+                overflowed[count++] = task;
+            }
+        }
+        RTOS_PORT_EXIT_CRITICAL();
+
+        for (uint32_t index = 0U; index < count; ++index) {
+            report_stack_corruption(overflowed[index]);
+        }
     }
 }
 #endif
@@ -901,50 +926,7 @@ void rtos_idle_task(void *arg)
         /* 周期巡检并在交给诊断钩子前逐一复核仍存活的异常任务。 */
 #if RTOS_CONFIG_CHECK_FOR_STACK_OVERFLOW
         if ((idle_count & 0xFFU) == 0U) {
-            rtos_tcb_t *overflowed[RTOS_CONFIG_PERF_TASK_REGISTRY_SIZE];
-            uint32_t n_overfl = 0U;
-            uint32_t i;
-
-            RTOS_PORT_ENTER_CRITICAL();
-#if RTOS_CONFIG_USE_PERF_MONITOR
-            /* perf 注册表: 覆盖全部存活任务(含 BLOCKED/SUSPENDED) */
-            for (i = 0U; i < rtos_perf_task_registry_count(); i++) {
-                rtos_tcb_t *tcb = rtos_perf_task_at(i);
-                if ((tcb != NULL) && (task_stack_is_corrupt(tcb) != RTOS_FALSE) &&
-                    (n_overfl < RTOS_CONFIG_PERF_TASK_REGISTRY_SIZE)) {
-                    overflowed[n_overfl++] = tcb;
-                }
-            }
-#else
-            /* 无 perf: 退化为扫描就绪表(环形)+延时表(单/双向链) */
-            for (rtos_prio_t p = 0U; p < RTOS_CONFIG_MAX_PRIORITIES; p++) {
-                rtos_tcb_t *head = rtos_kernel.ready_heads[p];
-                if (head == NULL) {
-                    continue;
-                }
-                rtos_tcb_t *tcb = head;
-                do {
-                    if (task_stack_is_corrupt(tcb) != RTOS_FALSE) {
-                        if (n_overfl < RTOS_CONFIG_PERF_TASK_REGISTRY_SIZE) {
-                            overflowed[n_overfl++] = tcb;
-                        }
-                    }
-                    tcb = tcb->next_ready;
-                } while (tcb != head);
-            }
-            for (rtos_tcb_t *tcb = rtos_kernel.delay_head; tcb != NULL; tcb = tcb->next_ready) {
-                if (task_stack_is_corrupt(tcb) != RTOS_FALSE) {
-                    if (n_overfl < RTOS_CONFIG_PERF_TASK_REGISTRY_SIZE) {
-                        overflowed[n_overfl++] = tcb;
-                    }
-                }
-            }
-#endif
-            RTOS_PORT_EXIT_CRITICAL();
-
-            for (i = 0U; i < n_overfl; i++) {
-                report_stack_corruption(overflowed[i]);
-            }
+            inspect_task_stacks();
         }
 #endif
     }

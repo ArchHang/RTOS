@@ -803,14 +803,13 @@ int usbd_ep_close(uint8_t busid, const uint8_t ep)
                     break;
                 }
             } while ((USB_OTG_OUTEP(ep_idx)->DOEPINT & USB_OTG_DOEPINT_EPDISD) != USB_OTG_DOEPINT_EPDISD);
-
-            /* Clear and unmask endpoint disabled interrupt */
-            USB_OTG_OUTEP(ep_idx)->DOEPINT = USB_OTG_DOEPINT_EPDISD;
         }
 
         USB_OTG_DEV->DEACHMSK &= ~(USB_OTG_DAINTMSK_OEPM & ((uint32_t)(1UL << (ep_idx & 0x07)) << 16));
         USB_OTG_DEV->DAINTMSK &= ~(USB_OTG_DAINTMSK_OEPM & ((uint32_t)(1UL << (ep_idx & 0x07)) << 16));
         USB_OTG_OUTEP(ep_idx)->DOEPCTL = 0;
+        /* Discard any completion from the previous endpoint configuration. */
+        USB_OTG_OUTEP(ep_idx)->DOEPINT = USB_OTG_DOEPINT_XFRC | USB_OTG_DOEPINT_EPDISD;
     } else {
         if (USB_OTG_INEP(ep_idx)->DIEPCTL & USB_OTG_DIEPCTL_EPENA) {
             USB_OTG_INEP(ep_idx)->DIEPCTL |= USB_OTG_DIEPCTL_SNAK;
@@ -823,14 +822,13 @@ int usbd_ep_close(uint8_t busid, const uint8_t ep)
                     break;
                 }
             } while ((USB_OTG_INEP(ep_idx)->DIEPINT & USB_OTG_DIEPINT_EPDISD) != USB_OTG_DIEPINT_EPDISD);
-
-            /* Clear and unmask endpoint disabled interrupt */
-            USB_OTG_INEP(ep_idx)->DIEPINT = USB_OTG_DIEPINT_EPDISD;
         }
 
         USB_OTG_DEV->DEACHMSK &= ~(USB_OTG_DAINTMSK_IEPM & (uint32_t)(1UL << (ep_idx & 0x07)));
         USB_OTG_DEV->DAINTMSK &= ~(USB_OTG_DAINTMSK_IEPM & (uint32_t)(1UL << (ep_idx & 0x07)));
+        USB_OTG_DEV->DIEPEMPMSK &= ~(1UL << ep_idx);
         USB_OTG_INEP(ep_idx)->DIEPCTL = 0;
+        USB_OTG_INEP(ep_idx)->DIEPINT = USB_OTG_DIEPINT_XFRC | USB_OTG_DIEPINT_EPDISD;
     }
     return 0;
 }
@@ -1317,7 +1315,8 @@ uint32_t usbd_dwc2_audit_interface_select(uint8_t alt_setting)
     USB_OTG_GLB->DIEPTXF[0] = 16U << 16U; /* EP1 needs a 64-byte TX FIFO. */
     bool handled = usbd_core_audit_select_interface(alt_setting);
     bool enabled = (USB_OTG_INEP(1U)->DIEPCTL & USB_OTG_DIEPCTL_USBAEP) != 0U;
+    uint32_t mps = USB_OTG_INEP(1U)->DIEPCTL & USB_OTG_DIEPCTL_MPSIZ;
     g_usbdev_bus[0].reg_base = saved_base;
-    return (handled ? 1U : 0U) | (enabled ? 2U : 0U);
+    return (handled ? 1U : 0U) | (enabled ? 2U : 0U) | (mps << 2U);
 }
 #endif

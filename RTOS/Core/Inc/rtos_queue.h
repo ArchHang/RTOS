@@ -45,9 +45,10 @@ struct rtos_queue {
  * @param storage   存储区(由用户提供，大小 = item_size * capacity)。
  * @param item_size 单条消息字节数。
  * @param capacity  容量。
- * @return item_size * capacity 超过 UINT32_MAX 时返回 RTOS_ERR_PARAM;
+ * @return 乘积超过 UINT32_MAX、存储地址范围回绕或与控制块重叠时返回 RTOS_ERR_PARAM;
  *         有发送/接收等待者时返回 RTOS_ERR_ALREADY 并保留原状态。
  * @note   无等待者时允许重新初始化; 首次调用可传入未初始化的存储。
+ *         控制块与存储区可以相邻。调用方保证实际存储长度足够。
  */
 rtos_status_t rtos_queue_init(rtos_queue_t *queue, void *storage, uint32_t item_size,
                               uint32_t capacity);

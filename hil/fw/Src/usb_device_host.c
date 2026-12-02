@@ -27,6 +27,7 @@ enum {
     CDC_OUT = 0x02U,
     HID_IN = 0x85U,
     HID_OUT = 0x01U,
+    MSC_IN = 0x84U,
     MSC_OUT = 0x05U,
     FULL_SPEED_PACKET_BYTES = 64U,
     USB_ENDPOINT_COUNT = 16U
@@ -50,15 +51,25 @@ static bool s_reset_before_mutex_acquire;
 static uint32_t s_cdc_write_submissions;
 static uint32_t s_cdc_zlp_submissions;
 static uint32_t s_hid_write_submissions;
+static uint32_t s_msc_write_submissions;
+static uint32_t s_open_endpoints;
+static uint32_t s_duplicate_opens;
+static uint32_t s_rx_cancellations;
+static uint32_t s_control_stalls;
 static host_out_endpoint_t s_out[USB_ENDPOINT_COUNT];
 static rtos_tcb_t *s_msc_worker;
 static rtos_queue_t *s_msc_queue;
 static rtos_queue_t *s_last_queue;
 
+static void select_configuration(uint8_t value)
+{
+    uint8_t request[] = { 0U, USB_REQUEST_SET_CONFIGURATION, value, 0U, 0U, 0U, 0U, 0U };
+    usbd_event_ep0_setup_complete_handler(0U, request);
+}
+
 static void configure_device(void)
 {
-    uint8_t request[] = { 0U, USB_REQUEST_SET_CONFIGURATION, 1U, 0U, 0U, 0U, 0U, 0U };
-    usbd_event_ep0_setup_complete_handler(0U, request);
+    select_configuration(1U);
 }
 
 static void check(const char *name, bool is_ok)
@@ -115,6 +126,7 @@ rtos_status_t rtos_internal_sem_take_guarded(rtos_sem_t *sem, rtos_tick_t timeou
 void rtos_internal_sem_cancel_waiters(rtos_sem_t *sem)
 {
     /* This host stub never registers blocking waiters. */
+    ++s_rx_cancellations;
     sem->count = 0U;
     sem->wait_bitmap = 0U;
 }
@@ -312,6 +324,8 @@ int usbd_ep_start_write(uint8_t busid, const uint8_t endpoint, const uint8_t *da
         }
     } else if (endpoint == HID_IN) {
         ++s_hid_write_submissions;
+    } else if (endpoint == MSC_IN) {
+        ++s_msc_write_submissions;
     }
     if (s_complete_writes && (endpoint == CDC_IN || endpoint == HID_IN)) {
         usbd_event_ep_in_complete_handler(busid, endpoint, length);
@@ -322,21 +336,34 @@ int usbd_ep_start_write(uint8_t busid, const uint8_t endpoint, const uint8_t *da
 int usbd_ep_set_stall(uint8_t busid, const uint8_t endpoint)
 {
     (void)busid;
-    (void)endpoint;
+    if (endpoint == USB_CONTROL_IN_EP0) {
+        ++s_control_stalls;
+    }
     return 0;
 }
 
 int usbd_ep_open(uint8_t busid, const struct usb_endpoint_descriptor *endpoint)
 {
     (void)busid;
-    (void)endpoint;
+    uint8_t address = endpoint->bEndpointAddress;
+    uint32_t index = (address & 0x0FU) + ((address & 0x80U) ? USB_ENDPOINT_COUNT : 0U);
+    uint32_t bit = UINT32_C(1) << index;
+    if ((address & 0x0FU) != 0U && (s_open_endpoints & bit) != 0U) {
+        ++s_duplicate_opens;
+    }
+    s_open_endpoints |= bit;
     return 0;
 }
 
 int usbd_ep_close(uint8_t busid, const uint8_t endpoint)
 {
     (void)busid;
-    (void)endpoint;
+    uint32_t index = (endpoint & 0x0FU) + ((endpoint & 0x80U) ? USB_ENDPOINT_COUNT : 0U);
+    s_open_endpoints &= ~(UINT32_C(1) << index);
+    if ((endpoint & 0x80U) == 0U) {
+        s_out[index].data = NULL;
+        s_out[index].capacity = 0U;
+    }
     return 0;
 }
 
@@ -538,6 +565,86 @@ static bool receive_packet(uint8_t endpoint, const uint8_t *data, uint32_t lengt
     return true;
 }
 
+static void test_configuration_lifecycle(void)
+{
+    const uint8_t payload[] = { 0x42U };
+    const struct CBW command = { .dSignature = MSC_CBW_Signature, .bCBLength = 6U };
+    uint8_t received[sizeof(payload)];
+    const uint32_t control_endpoints = UINT32_C(1) | (UINT32_C(1) << USB_ENDPOINT_COUNT);
+
+    if (rtos_usb_cdc_init(0U, 0U) != RTOS_OK) {
+        check("configuration_startup", false);
+        return;
+    }
+    usbd_event_reset_handler(0U);
+    configure_device();
+    uint32_t configured_endpoints = s_open_endpoints;
+    check("configuration_endpoints_open", configured_endpoints != control_endpoints);
+    const uint32_t active_cancellations = s_rx_cancellations;
+    select_configuration(2U);
+    check("unknown_configuration_preserves_session", usb_device_is_configured(0U) &&
+          rtos_usb_cdc_is_connected(0U) && s_open_endpoints == configured_endpoints &&
+          s_rx_cancellations == active_cancellations);
+    check("configuration_queues_data", receive_packet(CDC_OUT, payload, sizeof(payload)) &&
+          receive_packet(HID_OUT, payload, sizeof(payload)));
+    check("configuration_msc_command_pending", receive_packet(MSC_OUT,
+          (const uint8_t *)&command, USB_SIZEOF_MSC_CBW) && s_msc_write_submissions == 1U);
+    const uint32_t cancellations = s_rx_cancellations;
+    select_configuration(0U);
+    check("configuration_zero_disconnects", !usb_device_is_configured(0U) &&
+          !rtos_usb_cdc_is_connected(0U));
+    check("configuration_zero_closes_data_endpoints", s_open_endpoints == control_endpoints);
+    check("configuration_zero_cancels_receivers", s_rx_cancellations == cancellations + 2U);
+    check("configuration_zero_discards_rx", rtos_usb_cdc_available(0U) == 0U &&
+          rtos_usb_hid_read(0U, received, sizeof(received), 0U) == 0);
+    check("configuration_zero_blocks_write", rtos_usb_cdc_write(0U, payload,
+          sizeof(payload), 0U) == 0 && s_cdc_write_submissions == 0U);
+    configure_device();
+    check("configuration_one_reopens_endpoints", usb_device_is_configured(0U) &&
+          rtos_usb_cdc_is_connected(0U) && s_open_endpoints == configured_endpoints);
+    check("configuration_one_resets_bot_stage", receive_packet(MSC_OUT,
+          (const uint8_t *)&command, USB_SIZEOF_MSC_CBW) && s_msc_write_submissions == 2U);
+    configure_device();
+    check("configuration_one_to_one_reopens_cleanly", s_duplicate_opens == 0U &&
+          s_open_endpoints == configured_endpoints && rtos_usb_cdc_is_connected(0U));
+    check("configuration_one_accepts_fresh_rx", receive_packet(CDC_OUT, payload,
+          sizeof(payload)) && rtos_usb_cdc_read(0U, received, sizeof(received), 0U) == 1 &&
+          received[0] == payload[0]);
+}
+
+static void test_default_interface(void)
+{
+    const uint8_t interfaces[] = { 1U, 2U, 3U }; /* CDC data, MSC, HID. */
+    const uint8_t endpoints[] = { CDC_OUT, MSC_OUT, HID_OUT };
+    const char *const names[] = { "cdc", "msc", "hid" };
+
+    if (rtos_usb_cdc_init(0U, 0U) != RTOS_OK) {
+        check("default_interface_startup", false);
+        return;
+    }
+    usbd_event_reset_handler(0U);
+    configure_device();
+    for (size_t i = 0U; i < sizeof(interfaces); ++i) {
+        uint8_t request[] = { USB_REQUEST_RECIPIENT_INTERFACE, USB_REQUEST_SET_INTERFACE,
+                              0U, 0U, interfaces[i], 0U, 0U, 0U };
+        const host_out_endpoint_t previous = s_out[endpoints[i]];
+        const uint32_t stalls = s_control_stalls;
+        usbd_event_ep0_setup_complete_handler(0U, request);
+
+        const host_out_endpoint_t *current = &s_out[endpoints[i]];
+        (void)printf("USBHOST|INTERFACE|%s\n", names[i]);
+        check("default_interface_retains_out_request", previous.data != NULL &&
+              current->data == previous.data && current->capacity == previous.capacity &&
+              current->submissions == previous.submissions);
+        check("default_interface_stalls_control_request", s_control_stalls == stalls + 1U);
+    }
+    const uint8_t payload[] = { 0x41U };
+    uint8_t received[sizeof(payload)];
+    check("default_interface_keeps_cdc_readable", receive_packet(CDC_OUT, payload,
+          sizeof(payload)) && rtos_usb_cdc_read(0U, received, sizeof(received), 0U) == 1 &&
+          received[0] == payload[0]);
+}
+
 static void test_transport(void)
 {
     const uint8_t cdc_payload[FULL_SPEED_PACKET_BYTES] = { 7U, 8U, 9U };
@@ -622,6 +729,10 @@ int main(int argc, char **argv)
         test_media();
     } else if (strcmp(argv[1], "transport") == 0) {
         test_transport();
+    } else if (strcmp(argv[1], "configuration") == 0) {
+        test_configuration_lifecycle();
+    } else if (strcmp(argv[1], "interface") == 0) {
+        test_default_interface();
     } else {
         return EXIT_FAILURE;
     }

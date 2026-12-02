@@ -117,9 +117,11 @@ void msc_storage_notify_handler(uint8_t busid, uint8_t event, void *arg)
 #endif
             break;
         case USBD_EVENT_RESET:
+        case USBD_EVENT_DECONFIGURED:
             usbd_msc_reset(busid);
             break;
         case USBD_EVENT_CONFIGURED:
+            usbd_msc_reset(busid);
             USB_LOG_DBG("Start reading cbw\r\n");
             usbd_ep_start_read(busid, mass_ep_data[busid][MSD_OUT_EP_IDX].ep_addr, (uint8_t *)&g_usbd_msc[busid].cbw, USB_SIZEOF_MSC_CBW);
             break;

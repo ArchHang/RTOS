@@ -82,6 +82,9 @@ void rtos_internal_sched_yield(void);
 /* Caller holds the critical section. Does not inspect uninitialized objects. */
 rtos_bool_t rtos_internal_object_has_waiters(const void *obj);
 
+/** @brief Check if a handle refers to a published live task. Caller holds the critical section. */
+rtos_bool_t rtos_internal_task_is_live(const rtos_tcb_t *tcb);
+
 /** @brief Take a semaphore only while the protected generation equals the supplied value. */
 rtos_status_t rtos_internal_sem_take_guarded(rtos_sem_t *sem, rtos_tick_t timeout,
                                             const volatile uint32_t *generation,

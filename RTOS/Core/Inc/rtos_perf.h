@@ -147,13 +147,27 @@ rtos_status_t rtos_perf_get_memory(rtos_perf_memory_t *stats);
 
 /**
  * @brief 获取单个任务的性能统计。
- * @param tcb   任务 TCB(NULL 表示当前任务)。
+ * @param tcb   已发布的存活任务 TCB(NULL 表示当前任务)。
  * @param stats 输出统计结构(不可为 NULL)。
  * @return RTOS_OK / RTOS_ERR_NULL / RTOS_ERR_PARAM。
- * @note  内部临界区读取, 保证多字段一致。
+ * @note  在内部临界区校验任务登记并读取快照。无当前任务、未登记或仍在构造
+ *        时返回 RTOS_ERR_PARAM，输出保持原值。TCB 地址复用无法区分旧、新句柄。
+ *        保存栈指针越界或未按栈字对齐时，按栈已用尽上报。
  *        启用热路径统计时，统计包含当前任务截至查询时刻的运行片段。
  */
 rtos_status_t rtos_perf_get_task(rtos_tcb_t *tcb, rtos_perf_task_t *stats);
+
+/**
+ * @brief 读取性能监视器当前登记的任务数。
+ */
+uint32_t rtos_perf_task_registry_count(void);
+
+/**
+ * @brief 按索引读取性能监视器登记的 TCB。
+ * @return 越界返回 NULL。
+ * @note 返回借用指针，调用方负责保证任务生命周期。
+ */
+rtos_tcb_t *rtos_perf_task_at(uint32_t index);
 
 /**
  * @brief 获取所有已注册任务的性能统计。
@@ -161,19 +175,8 @@ rtos_status_t rtos_perf_get_task(rtos_tcb_t *tcb, rtos_perf_task_t *stats);
  * @param max_count   数组容量(避免溢出)。
  * @param actual_count 实际写入的条数(输出, 可为 NULL)。
  * @return RTOS_OK / RTOS_ERR_NULL / RTOS_ERR_PARAM(max_count=0)。
- * @note  遍历任务注册表, 每个任务在临界区内快照。
+ * @note 在同一临界区遍历性能监视器的任务注册表。
  */
-/**
- * @brief 任务注册表当前条目数([guard G-5] idle 栈巡检用, 任意上下文)。
- */
-uint32_t rtos_perf_task_registry_count(void);
-
-/**
- * @brief 按索引取注册表中的 TCB([guard G-5] idle 栈巡检用)。
- * @return 越界返回 NULL。
- */
-rtos_tcb_t *rtos_perf_task_at(uint32_t index);
-
 rtos_status_t rtos_perf_get_all_tasks(rtos_perf_task_t *stats_array, uint32_t max_count,
                                       uint32_t *actual_count);
 
@@ -249,7 +252,7 @@ void rtos_perf_on_scheduler_start(void);
     ((void)(a), (void)(m), (void)(c), (rtos_status_t)RTOS_ERR_PARAM)
 #define rtos_perf_get_cpu_usage() (0U)
 #define rtos_perf_get_switch_rate() (0U)
-/* [guard G-5] 巡检接口退化(注册表不存在) */
+/* 性能监视器注册表不可用。 */
 #define rtos_perf_task_registry_count() (0U)
 #define rtos_perf_task_at(i) ((rtos_tcb_t *)NULL)
 /* 内部钩子也编译为空 */

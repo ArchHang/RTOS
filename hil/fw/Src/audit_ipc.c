@@ -360,6 +360,38 @@ static void ipc_test_queue_size_overflow(void)
     (void)rtos_queue_deinit(&s_queue);
 }
 
+static void ipc_test_queue_storage_range(void)
+{
+    static struct {
+        rtos_queue_t queue;
+        uint8_t data[2U * sizeof(uint32_t)];
+    } buffers;
+    const uint32_t input = 0xDEADBEEFU;
+    uint32_t output = 0U;
+    rtos_queue_t *queue = &buffers.queue;
+    const rtos_status_t init = rtos_queue_init(queue, buffers.data, sizeof(input), 2U);
+    const rtos_status_t send = rtos_queue_send(queue, &input, RTOS_NO_WAIT, RTOS_FALSE);
+    const rtos_queue_t saved = *queue;
+    const rtos_status_t overlap = rtos_queue_init(queue, queue, sizeof(input), 2U);
+    const rtos_bool_t overlap_preserved = (queue->storage == buffers.data) &&
+        (queue->count == 1U) && (queue->capacity == 2U);
+    *queue = saved;
+
+    const rtos_status_t wraps = rtos_queue_init(queue, buffers.data, 1U, UINT32_MAX);
+    const rtos_bool_t wrap_preserved = (queue->storage == buffers.data) &&
+        (queue->count == 1U) && (queue->capacity == 2U);
+    *queue = saved;
+
+    const rtos_status_t recv = rtos_queue_recv(queue, &output, RTOS_NO_WAIT);
+    ipc_report("queue_adjacent_control_and_storage", (init == RTOS_OK) && (send == RTOS_OK) &&
+               (recv == RTOS_OK) && (output == input), output, input);
+    ipc_report("queue_storage_overlaps_control", (overlap == RTOS_ERR_PARAM) && overlap_preserved,
+               (uint32_t)overlap, (uint32_t)RTOS_ERR_PARAM);
+    ipc_report("queue_storage_address_wraps", (wraps == RTOS_ERR_PARAM) && wrap_preserved,
+               (uint32_t)wraps, (uint32_t)RTOS_ERR_PARAM);
+    (void)rtos_queue_deinit(queue);
+}
+
 static void ipc_test_queue_transfer_size(uint32_t operation, const char *name)
 {
     uint32_t value = 0x11223344U;
@@ -418,6 +450,7 @@ void audit_ipc_run(void)
     ipc_test_fifo(IPC_EVENT, "event_fifo_same_priority");
     ipc_test_fifo(IPC_MUTEX, "mutex_fifo_same_priority");
     ipc_test_queue_size_overflow();
+    ipc_test_queue_storage_range();
     ipc_test_queue_transfer_size(IPC_QUEUE_RECV, "queue_receiver_size_mismatch");
     ipc_test_queue_transfer_size(IPC_QUEUE_SEND, "queue_sender_size_mismatch");
     printf("AT|IPC|SUMMARY|pass=%lu fail=%lu\r\n", (unsigned long)s_pass,

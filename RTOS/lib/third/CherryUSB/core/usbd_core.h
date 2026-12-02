@@ -46,7 +46,8 @@ enum usbd_event_type {
     USBD_EVENT_CLR_REMOTE_WAKEUP, /** USB clear remote wakeup */
     USBD_EVENT_INIT,              /** USB init done when call usbd_initialize */
     USBD_EVENT_DEINIT,            /** USB deinit done when call usbd_deinitialize */
-    USBD_EVENT_UNKNOWN
+    USBD_EVENT_UNKNOWN,
+    USBD_EVENT_DECONFIGURED      /** USB configuration removed while the device stays addressed */
 };
 
 #define USBD_EP0_STATE_SETUP      0

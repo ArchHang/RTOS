@@ -46,7 +46,6 @@
 #include "rtos_port.h"
 #include "rtos_sched.h"
 #include "rtos_task.h"
-#include "rtos_internal.h"
 #include <string.h>
 
 /* ============================== DWT 寄存器定义 ============================== */
@@ -491,51 +490,29 @@ rtos_status_t rtos_perf_get_memory(rtos_perf_memory_t *stats)
  */
 static uint32_t perf_measure_stack_used(const rtos_tcb_t *tcb)
 {
-#if RTOS_CONFIG_PERF_STACK_WATERMARK
-    if ((tcb == NULL) || (tcb->stack_base == NULL) || (tcb->top_of_stack == NULL)) {
+    if ((tcb->stack_base == NULL) || (tcb->top_of_stack == NULL)) {
         return 0U;
     }
 
-    /* 栈向下生长: stack_base(低) ... top_of_stack(高, 当前帧底) ... 栈顶上限
-     * 未用区: [stack_base, top_of_stack) — 这些在创建时填了 0xA5A5A5A5。
-     * 扫描从 stack_base 向上, 找首个非 pattern 字, 即历史最高水位。
-     * 已用 = 总字数 - 未用字数(从高水位到 top_of_stack 之间)
-     *       但更准确: 已用 = (栈顶上限 - 高水位地址) / sizeof(stack_t)
-     * 简化: 已用字数 = stack_size - (high_water - stack_base)
-     *   high_water = 首个非 pattern 的字地址
-     *   未用 = high_water - stack_base(从栈底到高水位)
-     *   已用 = stack_size - 未用 */
-    rtos_stack_t *p = tcb->stack_base;
-    rtos_stack_t *end = tcb->top_of_stack; /* 上界(不含) */
-    while (p < end) {
-        if (*p != RTOS_INTERNAL_STACK_FILL_WORD) {
-            break; /* 找到高水位 */
-        }
-        p++;
+    const uintptr_t base = (uintptr_t)tcb->stack_base;
+    const uintptr_t saved_sp = (uintptr_t)tcb->top_of_stack;
+    const uintptr_t stack_bytes = (uintptr_t)tcb->stack_size * sizeof(rtos_stack_t);
+    /* Fault diagnostics must never scan beyond the configured stack storage. */
+    if (saved_sp < base || saved_sp - base > stack_bytes ||
+        (saved_sp - base) % sizeof(rtos_stack_t) != 0U) {
+        return tcb->stack_size;
     }
-    /* p 指向首个非 pattern 字(或 end)。
-     * 未用字数 = p - stack_base
-     * 已用字数 = stack_size - 未用字数 */
-    uint32_t unused_words = (uint32_t)(p - tcb->stack_base);
-    if (unused_words > tcb->stack_size) {
-        unused_words = tcb->stack_size; /* 防御性 */
+
+    uint32_t unused_words = (uint32_t)((saved_sp - base) / sizeof(rtos_stack_t));
+#if RTOS_CONFIG_PERF_STACK_WATERMARK
+    uint32_t watermark = 0U;
+    while (watermark < unused_words &&
+           tcb->stack_base[watermark] == RTOS_INTERNAL_STACK_FILL_WORD) {
+        ++watermark;
     }
-    return (tcb->stack_size - unused_words);
-#else
-    /* 不启用水印: 返回当前栈指针位置对应的已用量 */
-    if ((tcb == NULL) || (tcb->stack_base == NULL) || (tcb->top_of_stack == NULL)) {
-        return 0U;
-    }
-    /* 栈向下生长: top_of_stack >= stack_base
-     * 已用 = (栈顶上限地址 - top_of_stack) / sizeof(stack_t)
-     * 栈顶上限 = stack_base + stack_size
-     * 已用字数 = stack_size - (top_of_stack - stack_base) */
-    uint32_t free_words = (uint32_t)(tcb->top_of_stack - tcb->stack_base);
-    if (free_words > tcb->stack_size) {
-        return tcb->stack_size; /* 防御性 */
-    }
-    return (tcb->stack_size - free_words);
+    unused_words = watermark;
 #endif
+    return tcb->stack_size - unused_words;
 }
 
 /* The caller holds the kernel critical section until the TCB and stack
@@ -589,11 +566,11 @@ rtos_status_t rtos_perf_get_task(rtos_tcb_t *tcb, rtos_perf_task_t *stats)
     if (tcb == NULL) {
         tcb = rtos_kernel.current_tcb;
     }
-    if (tcb == NULL) {
+    RTOS_PORT_ENTER_CRITICAL();
+    if (tcb == NULL || rtos_internal_task_is_live(tcb) == RTOS_FALSE) {
+        RTOS_PORT_EXIT_CRITICAL();
         return RTOS_ERR_PARAM;
     }
-
-    RTOS_PORT_ENTER_CRITICAL();
     perf_fill_task_locked(tcb, stats);
     RTOS_PORT_EXIT_CRITICAL();
     return RTOS_OK;

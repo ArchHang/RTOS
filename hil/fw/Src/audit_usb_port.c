@@ -328,8 +328,10 @@ static void simulated_usb_checks(void)
     report("core_get_invalid_interface_rejected", usbd_core_audit_interface_request(USB_REQUEST_GET_INTERFACE, 16U), 0U);
     report("core_set_invalid_interface_rejected", usbd_core_audit_interface_request(USB_REQUEST_SET_INTERFACE, 16U), 0U);
     report("core_high_index_interface_rejected", usbd_core_audit_interface_request(USB_REQUEST_GET_INTERFACE, 0x100U), 0U);
-    report("core_select_alt_zero_keeps_endpoint", usbd_dwc2_audit_interface_select(0U), 3U);
-    report("core_invalid_alt_rejected_keeps_endpoint", usbd_dwc2_audit_interface_select(1U), 2U);
+    report("core_select_alt_one_reconfigures_endpoint", usbd_dwc2_audit_interface_select(1U),
+           (32U << 2U) | 3U);
+    report("core_invalid_alt_rejected_keeps_endpoint", usbd_dwc2_audit_interface_select(2U),
+           (64U << 2U) | 2U);
     report("core_config_scan_stays_in_total_length", usbd_core_audit_configuration_bounds(), 0U);
 #endif
 }

@@ -12,12 +12,12 @@
  *          中断优先级配置职责:
  *            本移植层不设置 PendSV / SysTick 的中断优先级。这属于用户工程
  *            的配置职责, 用户必须在调用 rtos_start() 前将 PendSV 与
- *            SysTick 设为最低优先级(0xFF), 并将所有调用 RTOS API 的外设
+ *            SysTick 设为最低优先级(4 位 STM32 的寄存器值为 0xF0)，并将调用 RTOS API 的外设
  *            中断设为 >= MAX_SYSCALL_INTERRUPT_PRIORITY。详见移植文档
- *            design_and_analysis.md 第五部分。
+ *            docs/developer/kernel.md。
  *
  *          适用内核(由编译器预定义宏自动识别，无需用户配置):
- *            - Cortex-M4F (STM32F4/F7/L4 等部分型号)
+ *            - Cortex-M4F (STM32F4/L4 等部分型号)
  *            - Cortex-M7F (STM32F7/H7 系列)
  *          两者均含 FPU(FPv4-SP 或 FPv5)，本移植仅使用 S16-S31 单精度
  *          寄存器保存，M4F/M7F 完全兼容。
@@ -44,7 +44,7 @@
  *          时钟配置职责:
  *            本移植不负责时钟树初始化。SystemCoreClock 全局变量由用户工程
  *            提供(如 STM32CubeMX 的 system_stm32xx.c)，移植层在启动调度器
- *            时读取以配置 SysTick 重载值。用户需在调用 rtos_start_scheduler()
+ *            时读取以配置 SysTick 重载值。用户需在调用 rtos_start()
  *            之前完成时钟配置。
  *
  * @note    本移植面向 GCC(arm-none-eabi-)工具链。Keil/IAR 需调整汇编语法。
@@ -142,7 +142,7 @@ typedef struct {
  *   DebugMonitor (IRQn = -4, 异常 12) -> SHP[8] (SHPR3.byte[0])
  * 注意: SHP[8] 是 DebugMonitor, 不是 PendSV 也不是 SysTick!
  * 用户设置优先级时用 CMSIS API 即可, 无需手算索引:
- *   HAL_NVIC_SetPriority( PendSV_IRQn,  15, 0 );  // GROUP_4 下 = 0xFF
+ *   HAL_NVIC_SetPriority( PendSV_IRQn,  15, 0 );  // GROUP_4 下寄存器值为 0xF0
  *   HAL_NVIC_SetPriority( SysTick_IRQn, 15, 0 ); */
 
 /* FPCCR 位定义 */
@@ -524,7 +524,7 @@ rtos_status_t rtos_internal_port_prepare_scheduler(void)
      * 配置职责(如 STM32CubeMX 的 NVIC 设置或 HAL_MspInit)。用户必须在调用
      * rtos_start() 之前完成以下配置, 否则调度器将无法正常工作:
      *
-     *   1. PendSV 与 SysTick 必须设为最低优先级(0xFF), 保证上下文切换
+     *   1. PendSV 与 SysTick 必须设为最低优先级，保证上下文切换
      *      不抢占其他中断。若 PendSV 保持复位值 0(最高), BASEPRI 临界区
      *      无法屏蔽它, PendSV 会在临界区内立即触发, 导致 EXIT_CRITICAL
      *      永不执行, BASEPRI 卡在阈值, SysTick 被屏蔽, 调度器停摆。
@@ -546,7 +546,7 @@ rtos_status_t rtos_internal_port_prepare_scheduler(void)
      * 也可用 CMSIS 标准 API:
      *   HAL_NVIC_SetPriority( PendSV_IRQn,  15, 0 );   // GROUP_4 下
      *   HAL_NVIC_SetPriority( SysTick_IRQn, 15, 0 );
-     * 详见移植文档 design_and_analysis.md 第五部分。 */
+     * 详见 docs/developer/kernel.md。 */
 
     /* LOAD=0 无法周期性地从 1 计到 0。先校验周期，再修改端口状态。 */
     const uint32_t cycles_per_tick = SystemCoreClock / RTOS_CONFIG_TICK_RATE_HZ;
@@ -601,8 +601,8 @@ void rtos_port_sys_tick_handler(void)
  * 实现方式有两种(任选其一):
  *   1. 在启动文件向量表中直接写 rtos_port_pend_sv_handler / rtos_port_sys_tick_handler
  *      / rtos_port_svc_handler。
- *   2. 在用户 C 代码中定义 PendSV_Handler/SysTick_Handler/SVC_Handler 并在其中
- *      调用上述函数。
+ *   2. 用 naked 汇编跳板 `b` 尾跳转 PendSV/SVC，保留 MSP 与 EXC_RETURN；
+ *      SysTick 可由普通 C 处理函数调用，并兼顾板级 HAL Tick。
  *
  * 注意: SVC 默认优先级为 0(最高), 不被 BASEPRI 屏蔽, 无需额外配置 SHPR2。
  *       若用户工程改过 SVC 优先级, 需保证其数值 < RTOS_CONFIG_MAX_SYSCALL_INTERRUPT_PRIORITY,

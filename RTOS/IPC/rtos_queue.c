@@ -33,6 +33,17 @@ rtos_status_t rtos_queue_init(rtos_queue_t *queue, void *storage, uint32_t item_
         (capacity > UINT32_MAX / item_size)) {
         return RTOS_ERR_PARAM;
     }
+
+    const uintptr_t data = (uintptr_t)storage;
+    const uintptr_t control = (uintptr_t)queue;
+    const uintptr_t span = (uintptr_t)(item_size * capacity);
+    /* Compare distances so rejecting overlap never requires adding two addresses. */
+    if ((data > UINTPTR_MAX - span) ||
+        ((data <= control) ? ((control - data) < span) :
+                            ((data - control) < sizeof(*queue)))) {
+        return RTOS_ERR_PARAM;
+    }
+
     RTOS_ASSERT_ISR_OK();
     RTOS_PORT_ENTER_CRITICAL();
     if (rtos_internal_object_has_waiters((void *)queue)) {

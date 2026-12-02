@@ -20,7 +20,8 @@ typedef uint32_t rtos_stack_t;
 #define RTOS_PORT_EXIT_CRITICAL() ((void)0)
 #define RTOS_PORT_IN_ISR() 0U
 """
-CASES = ("queue-full", "thread-full", "controller-fail", "media", "transport")
+CASES = ("queue-full", "thread-full", "controller-fail", "media", "transport", "configuration",
+         "interface")
 
 
 def main():

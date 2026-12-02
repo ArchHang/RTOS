@@ -348,6 +348,7 @@ static void rtos_usb_cdc_event_handler(uint8_t busid, uint8_t event)
 
         case USBD_EVENT_DISCONNECTED:
         case USBD_EVENT_RESET:
+        case USBD_EVENT_DECONFIGURED:
             usb_change_session(dev, event);
             break;
 
