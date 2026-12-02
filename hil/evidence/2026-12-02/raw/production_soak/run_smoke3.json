@@ -1,0 +1,13 @@
+{
+  "tag": "smoke3",
+  "started": "2026-12-02T02:28:46.8475060+08:00",
+  "finished": "2026-12-02T02:29:03.6322593+08:00",
+  "elf": "E:\\STM32_Project\\CubeIDE\\f446_rtos\\hil\\logs\\f446_all_features_20261202\\images\\smoke3\\firmware.elf",
+  "sha256": "46E8AC8AAA31812A69171852604BC963283ADF8DEDF9A7C8599445399C825E44",
+  "port": "COM3",
+  "baud": 115200,
+  "flashed": true,
+  "terminator": "(?m)^STRESS\\|DONE",
+  "terminator_seen": true,
+  "failure_lines": []
+}

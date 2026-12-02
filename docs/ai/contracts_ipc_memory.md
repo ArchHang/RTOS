@@ -76,7 +76,7 @@ rtos_status_t rtos_sem_give(rtos_sem_t *sem);
 - **上下文/阻塞**：启动、任务或合法ISR；不等待，有优先级断言；可能唤醒任务并请求切换。
 - **返回**：RTOS_OK；NULL为RTOS_ERR_NULL；未初始化为RTOS_ERR_PARAM；无等待者且count>=max_count为RTOS_ERR_OVERFLOW。
 - **状态/失败**：有等待者时授予最高优先级等待者，count不增；无等待者时count加一。溢出保持count。
-- **限制**：不验证give者曾take，不提供互斥所有权或继承。多等待者时先定位该优先级最早节点，再从原后继检查共享位；最坏仍可扫描整条等待链。
+- **限制**：不验证give者曾take，不提供互斥所有权或继承。按有序链首交付，查看原后继的优先级即可决定是否清除位图中的对应位。
 
 <a id="api-rtos_sem_get_count"></a>
 
@@ -179,9 +179,9 @@ rtos_status_t rtos_queue_init(rtos_queue_t *queue, void *storage, uint32_t item_
 
 - **参数**：queue为可写控制块，首次可未初始化；storage为独立可读写缓存，至少item_size*capacity字节。item_size>0，单位字节；capacity>0，单位条，乘积<=UINT32_MAX。
 - **上下文/阻塞**：启动、任务或合法ISR；有优先级断言，不阻塞。
-- **返回**：NULL、零大小/容量或乘积溢出为RTOS_ERR_PARAM；存在登记发送/接收等待者为RTOS_ERR_ALREADY；成功RTOS_OK。
+- **返回**：NULL、零大小/容量、乘积溢出、存储地址回绕或存储区与控制块重叠为RTOS_ERR_PARAM；存在登记发送/接收等待者为RTOS_ERR_ALREADY；成功RTOS_OK。
 - **状态/失败**：成功清零控制块、绑定缓存、count/head/tail归零。不清零storage。无等待者时重建会丢弃原排队内容，不逐条处理其中业务资源；拒绝不改对象。
-- **寿命/配置**：接口无实际容量参数，不能验证虚报范围；控制块与storage不得重叠。RTOS_CONFIG_MAX_QUEUES不在此处限制自备队列数，无通用旧句柄代次校验。
+- **寿命/配置**：接口无实际容量参数，不能验证虚报范围；控制块与storage允许相邻。RTOS_CONFIG_MAX_QUEUES不在此处限制自备队列数，无通用旧句柄代次校验。
 
 <a id="api-rtos_queue_send"></a>
 

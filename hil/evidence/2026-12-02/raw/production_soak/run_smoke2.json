@@ -1,0 +1,15 @@
+{
+  "tag": "smoke2",
+  "started": "2026-12-02T02:27:38.2865903+08:00",
+  "finished": "2026-12-02T02:27:55.0338130+08:00",
+  "elf": "E:\\STM32_Project\\CubeIDE\\f446_rtos\\hil\\logs\\f446_all_features_20261202\\images\\smoke2\\firmware.elf",
+  "sha256": "DC6AF57E4553395407134F50F9CE46C61DC1651A44F3816FFED870FFACC61FD2",
+  "port": "COM3",
+  "baud": 115200,
+  "flashed": true,
+  "terminator": "(?m)^STRESS\\|DONE",
+  "terminator_seen": true,
+  "failure_lines": [
+    "STRESS|FAIL|check=static_fixture_preserves_heap"
+  ]
+}

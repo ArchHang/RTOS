@@ -10,6 +10,8 @@
 历史查找，未入库资产的保留范围见相应每日日志。本次交付另有原始输出和身份清单。
 新验证必须按实际构建输入和烧录镜像建立身份。
 
+2026-12-02 的 F446 源码审查包括栈诊断、队列参数、真实定时器 IRQ 与 16 任务并发。USB 配置状态机另以宿主真实类代码与替身控制器做前后对照。结束标记、失败复现和当次覆盖边界见 [审查记录](logs/2026-12-02.md#developer-audit) 与 [原始输出](../hil/evidence/2026-12-02/README.md)。
+
 ## 1. 夹具与覆盖层次
 
 | 层次 | 当前保留资产/入口 | 主要检查 |
@@ -22,6 +24,7 @@
 | 复杂依赖 | 同目录adversarial夹具 | 传递继承撤销、ISR销毁窗口、混合等待、递归上限、满注册表 |
 | 上下文/FPU | [lowlevel_checks.c](../hil/fw/Src/lowlevel_checks.c)及ARM probe | 内部提交分支、公共包装、真实S16–S31与整数任务交替 |
 | 业务压力 | [production_stress.c](../hil/fw/Src/production_stress.c)及IRQ夹具 | 多优先级角色、共享IPC、真实中断、背压、恢复、资源守恒 |
+| 综合业务长压 | [production_soak](../hil/README.md#production-soak) | 同一固件至少 900 秒。采集队列跨固定池、编码、定时批处理、USB 导出和动态回执，覆盖嵌套 IRQ、FPU 与堆容量恢复。 |
 | 性能 | [benchmark.c](../Core/Src/benchmark.c)、[test_scenarios.c](../hil/fw/Src/test_scenarios.c) | BM0–BM7及S1–S5，局限见[性能参考](rtos_performance_report.md) |
 | Cortex-M7 实板 | [H743 专项](../hil/h743/README.md) | 向量、MSP、FPU、AXI/DTCM、缓存开关及 DMA2 IRQ |
 | 资料与示例 | [hil/ai_docs](../hil/ai_docs/README.md) | 声明/链接/源码身份、真实ARM编译和部分链接，属于静态验证 |

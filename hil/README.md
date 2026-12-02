@@ -17,6 +17,7 @@ hil/
 ├── README.md                         本入口
 ├── build_fw.ps1 / build_layout.ps1    变体构建及日常构建布局
 ├── run_hil.ps1                       SWD 下载、串口采集及结束条件检查
+├── check_production_soak.py          全功能长压串口、时长和业务账本独立验收
 ├── repro_all.ps1                     常用回归组合入口
 ├── run_scenarios.ps1 / repeat_run.ps1 场景及重复运行辅助入口
 ├── restore_project.ps1               恢复日常构建规则，可选择重建
@@ -53,6 +54,7 @@ hil/
 | 核对源码重组的结构与历史基线 | `refactor_20261027/verify_layout.py` | 否，需保留 Git 基线 |
 | 16 个 RTOS C 单元的配置编译矩阵 | `refactor_20261027/compile_checks.ps1` | 否，需 ARM GCC |
 | 常用功能、端口和复杂并发组合 | `repro_all.ps1` | 是 |
+| 同一固件至少 15 分钟的综合业务长压 | [production_soak](#production-soak) | 是 |
 | 复杂等待、继承、销毁窗口和容量矩阵 | `refactor_20261027/run_matrix.ps1` | 是 |
 | BASEPRI、阻塞返回、IRQ 优先级边界 | `refactor_20261027/run_port_matrix.ps1` | 是 |
 | 功能、生产负载、负向对照和长时间运行 | `refactor_20261027/run_regressions.ps1` | 是 |
@@ -62,7 +64,7 @@ hil/
 | STM32H743 Cortex-M7 实测、Flash 备份与恢复 | [h743](h743/README.md) | 是，ST-LINK V3 与 USART1 VCP |
 | 堆、固定池边界与 LTO 统计可见性 | [内存宿主复跑](#host-memory) | 否，需宿主 GCC |
 | 通用堆的时延、连续容量和检查点 | [F446 堆夹具](#f446-heap-latency) | 是 |
-| USB 复合设备启动回滚、CDC/HID 回调与 MSC 介质边界 | `python -B hil/run_usb_device_host.py --opt O2` | 否，需本机 GCC |
+| USB 复合设备启动回滚、配置 1→0→1→1、默认接口选择、CDC/HID 回调与 MSC 介质边界 | `python -B hil/run_usb_device_host.py --opt O2` | 否，需本机 GCC |
 
 历史验收器按当时的字段和原始批次工作。当前实板复测应选择表中相应入口，使用新的
 输出目录，并保留源码身份、构建、固件、下载和原始日志。
@@ -168,6 +170,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File hil/run_hil.ps1 `
 | `adversarial_mutex_boundary` | 递归溢出、持锁者删除、有限循环依赖 | `AMB\|DONE` |
 | `adversarial_registry` | 最大互斥图容量及多锁删除 | `AR\|DONE` |
 | `production_stress` | 16 个业务 worker、共享 IPC、三层 IRQ | `STRESS\|DONE` |
+| `production_soak` | 连续采集、定时批处理、USB 协议、FPU、动态内存与回执对账 | `STRESS\|DONE` 加独立验收 |
 | `scenario` / `scenario_usb` / `diag` | 场景、保留 USB 的场景及夹具诊断 | `SC\|DONE` |
 
 具体宏、预期检查数及完整结束格式以当前构建脚本、夹具和验收器为准。
@@ -418,7 +421,7 @@ EXTI3外，其余使用EXTI2，运行前必须未被应用占用。
 | [f446_timer_irq_burst.c](fw/Src/f446_timer_irq_burst.c) | 32/96/128个活跃定时器，各8轮IRQ突发及一个真实阻塞发送者。每档须有irq=8、accepted=136、full=8、task_sends=8；核对发送者确已阻塞及后续命令已消费。结束为 `F4TB\|DONE\|status=0\|checks=33\|failures=0\|clock_hz=168000000` |
 | [f446_reap_irq_pressure.c](fw/Src/f446_reap_irq_pressure.c) | 动态任务退出积压、回收释放窗口被IRQ唤醒的高优任务打断，高优任务再次分配大栈；核对创建/删除成功及堆最大块、活跃分配数恢复。结束为 `REAPIRQ\|DONE\|pass=3\|fail=0`；created数量受配置影响，不硬编码为固定36个 |
 | [f446_cooperative_yield_irq.c](fw/Src/f446_cooperative_yield_irq.c) | 协作调度中显式yield已选好候选、PendSV尚未提交时，IRQ恢复更高优任务或挂起已选任务；核对真实交错窗口及首个实际执行任务。结束为 `COY\|DONE\|pass=2\|fail=0`，两项CASE均须window=1、irq=1且first=expected |
-| [f446_stack_hook_irq.c](fw/Src/f446_stack_hook_irq.c) | Idle报告栈哨兵损坏时，IRQ唤醒监督任务，删除并同址重建另一待报告任务；核对不向新代次投递旧报告、重建后的哨兵完好及资源回收。结束为 `SGIR\|DONE\|pass=1\|fail=0`，RESULT须stale=0、irq=1、new_guard=1、clean=1 |
+| [f446_stack_hook_irq.c](fw/Src/f446_stack_hook_irq.c) | Idle 报告栈哨兵损坏时，IRQ 唤醒监督任务并触发同址重建。RESULT 核对 stale=0、irq=1、new_guard=1、clean=1。REGISTRY 核对没有性能登记槽的永久阻塞任务触发钩子。SNAPSHOT 核对活 TCB、越界 SP、已删除 TCB。使用链接器包装钩子，结束为 `SGIR\|DONE\|pass=1\|fail=0` |
 | [usb_rx_session_regression.c](fw/Src/usb_rx_session_regression.c) | CDC/HID多个读取者等待时，由真实IRQ注入RESET、断开、重配置并立即到新数据，以及检查连接后到登记等待前的会话切换；旧读取全部取消且不能偷取新会话数据。结束为 `URX\|DONE\|status=0\|failures=0\|setup=1`，四项CASE均pass=1，新数据阶段fresh=2、stolen=0 |
 
 构建参数如下；入口、优先级、宏和链接包装应成组使用。下面定时器顺序命令包含DELETE
@@ -607,6 +610,46 @@ pwsh -NoProfile -File hil/restore_project.ps1 -Rebuild
 GPIO 操作仍由 F446 执行。ADC 样本只检查量级、完整性与内存所有权，不做模拟精度校准。
 总线夹具不发送真实 I²C、SPI 帧。原始内核的预期失败及复验结果见
 [项目验证记录](../docs/logs/2026-11-11.md#project-robustness)。
+
+<a id="production-soak"></a>
+### 4.5 综合生产业务长压
+
+`production_soak` 在一份固件、一次连续运行中完成六路采集、多优先级控制和数据监管。默认 912 秒，正式构建允许 900 至 3,600 秒。负载分为常态、拥塞、恢复三段。各段都执行同一条端到端流程，持续记录硬件中断、任务活动和业务进度。
+
+```mermaid
+flowchart LR
+    A["四个任务 + TIM6/TIM7<br/>六路采集"] --> B["共享队列<br/>校验值、序号、来源"]
+    B --> C["固定块池与三段队列<br/>入场、编码、回执"]
+    T["12 ms 周期定时器<br/>信号量触发批提交"] --> E["提交或按租约回滚"]
+    C --> E
+    E --> U["USB OSAL 导出<br/>CDC/HID/MSC 抽样校验"]
+    E --> R["回执事件与日志互斥锁<br/>动态检查任务通知"]
+    U --> R
+    R --> L["核对数量、摘要与所有权<br/>归还固定块和堆缓冲"]
+```
+
+| 路径 | 激励与验收 |
+|---|---|
+| 采集和控制 | 16 个不同优先级的常驻业务任务，TIM6/TIM7 同时投递工作，优先级零的 TIM2 形成三层中断。要求六路接纳序号完整、10 ms 控制任务满足截止期、互斥优先级继承出现、所有业务角色持续推进。 |
+| 同步与背压 | 并发发送者和接收者竞争队列。信号量计数与实际获取及剩余令牌对账。事件组覆盖 ANY、ALL、清位和超时。拥塞阶段必须出现拒绝，恢复阶段必须达到空队列。 |
+| 事务流水 | 每个来源每 16 个校验通过的包选一个，序号 0 也入选。固定池块跨队列移交，部分编码申请堆缓冲并在回执阶段逐字节校验。周期定时器调度批处理，单次定时器触发可预期的租约回滚。回执检查日志序号、数量和两个独立聚合摘要。 |
+| 任务生命周期和观测 | 动态检查任务挂起、被恢复、通过通知提交结果并自删除。两路不同的 FPU 任务将位模式驻留 S16–S31 后执行实际任务切换。每个进度点采集性能统计，收尾检查栈和完全回收的内存。 |
+| USB 导出 | 每笔成功提交必须完成 USB OSAL 消息和回执。设备软件控制器通过真实 EXTI3 异常触发协议处理。定期回环 CDC/HID 并通过 MSC BOT 写读 512 字节 RAM 扇区，核对命令状态、标签和内容。周期性取消配置、重配并在关停后检查 USB 专用内存池。覆盖 USB 协议与适配层，电气链路和 DWC2 实体端点需要独立物理测试。 |
+
+使用隔离工程副本构建，烧录前按本页恢复要求保存板上原镜像。以 F446、COM3、BASEPRI、O2 和默认 8 槽采集队列为例。
+
+```powershell
+$batch = 'hil/logs/production_soak_01'
+pwsh -NoProfile -File hil/build_fw.ps1 -Variant production_soak -Optimization O2 `
+    -StressSeed 3735928559 -StressQueueCapacity 8 -SoakSeconds 912
+pwsh -NoProfile -File hil/run_hil.ps1 -Elf Debug/f446_rtos.elf -Tag full -Port COM3 `
+    -Probe '<ST-LINK serial>' -Seconds 990 -Terminator '(?m)^STRESS\|DONE' `
+    -LiveLog -OutDir $batch
+python -B hil/check_production_soak.py "$batch/log_full.txt" `
+    --run-json "$batch/run_full.json" --output "$batch/accepted_full.json"
+```
+
+独立验收同时比较板上连续 Tick 和宿主采集时长，核对每 5 秒进度、三段完整性、入选数、提交和回滚守恒、USB 回执及释放量。截断、重启、资源泄漏或业务停滞会失败。只有在短预检中使用 `-SoakSmoke` 和 `--minimum-seconds 12`。最早输出原始堆空闲及单块容量。如果只因延迟合并存在额外块头，通过申请、释放基线最大块可验证完整容量可恢复。
 
 ## 5. 判读与恢复要求
 

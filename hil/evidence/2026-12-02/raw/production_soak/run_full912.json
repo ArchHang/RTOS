@@ -1,0 +1,13 @@
+{
+  "tag": "full912",
+  "started": "2026-12-02T02:29:51.8080347+08:00",
+  "finished": "2026-12-02T02:45:08.6671482+08:00",
+  "elf": "E:\\STM32_Project\\CubeIDE\\f446_rtos\\hil\\logs\\f446_all_features_20261202\\images\\full912\\firmware.elf",
+  "sha256": "725D55228BC392E6752DA57B9663B934383918850F067328E8F1B6775030115F",
+  "port": "COM3",
+  "baud": 115200,
+  "flashed": true,
+  "terminator": "(?m)^STRESS\\|DONE",
+  "terminator_seen": true,
+  "failure_lines": []
+}

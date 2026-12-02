@@ -1,0 +1,12 @@
+{
+  "contract_status": "PASS",
+  "public_headers": 16,
+  "primary_callables": 163,
+  "developer_reference_rows": 197,
+  "documented_records": 197,
+  "examples_status": "PASS",
+  "compile_profiles": 19,
+  "compiled_example_objects": 133,
+  "linked_profiles": 19,
+  "full_flash_restore_matches": true
+}

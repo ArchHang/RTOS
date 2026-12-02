@@ -9,7 +9,9 @@
 RTOS/
 ├── Core/
 │   ├── Inc/                       # 公共 API、公共类型、配置和端口接口
-│   ├── Private/rtos_internal.h     # 模块间私有协议，不是应用 API
+│   ├── Private/
+│   │   ├── rtos_internal.h        # 模块间私有协议
+│   │   └── rtos_tick_internal.h   # 32 位 Tick 距离及半区间规则
 │   └── Src/
 │       ├── rtos_kernel.c          # 初始化编排、启动入口、版本和默认弱钩子
 │       ├── rtos_sched.c           # 就绪/延时结构、tick、调度决策和切换提交
@@ -46,6 +48,8 @@ RTOS/
 [F446 堆复跑入口](../hil/README.md#f446-heap-latency)
 
 就绪环与延时链共同复用 TCB 链接字段，到期处理直接把任务送回就绪集合，仍由调度器统一维护；本次不为减少文件行数增加新的热路径接口。USB 的两层 OSAL 封装合并到一个文件；CDC/HID 共享设备会话、描述符和回调状态，保持在设备文件中；MSC 存储后端单列，便于替换为实际介质。
+
+Tick 的模距离、到期判断和有限上限由私有 Tick 头集中定义。调度器负责延时链，软件定时器负责活跃链，队列在登记等待时按同一规则换算绝对截止时间。
 
 ```mermaid
 flowchart TB

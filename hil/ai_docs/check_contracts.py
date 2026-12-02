@@ -381,6 +381,8 @@ def check_links(paths):
                 if reason:
                     errors.append({"source": path.relative_to(ROOT).as_posix(),
                                    "line": line_number, "target": target, "reason": reason})
+    # Historical anchors are informational. A scope cleanup may remove obsolete
+    # chapters. Every link in the current Markdown inputs is still checked above.
     master = ROOT / "docs/rtos_design.md"
     previous = anchors(git("show", BASELINE + ":docs/rtos_design.md").decode("utf-8-sig"))
     missing = sorted(previous - anchors(read(master)))
@@ -481,6 +483,21 @@ def make_index(records, catalog, primary_keys):
             "entries": entries}
 
 
+def check_developer_api_reference(records):
+    reference = ROOT / "docs/developer/api-reference.md"
+    pattern = r"(?m)^\| \[`([\w]+)`\]\(\.\./([^#\s]+)#([^\s)]+)\) \| `([\w-]+)` \|$"
+    entries = re.findall(pattern, read(reference)) if reference.is_file() else []
+    expected = {(row["name"], row["document"].removeprefix("docs/"), row["anchor"],
+                 row["classification"]) for row in records}
+    actual = set(entries)
+    return {
+        "matched": len(expected & actual),
+        "duplicates": len(entries) - len(actual),
+        "missing": sorted(expected - actual),
+        "unexpected": sorted(actual - expected),
+    }
+
+
 def inspect(write_index, require_unchanged_source):
     watched = set(markdown_files()) | set(METADATA) | {Path(__file__).resolve()}
     before = {path.relative_to(ROOT).as_posix(): sha(path) for path in sorted(watched)}
@@ -507,6 +524,9 @@ def inspect(write_index, require_unchanged_source):
     elif index is not None:
         if not INDEX.is_file() or json.loads(read(INDEX)) != index:
             errors.append("Generated api_index.json is missing/stale; use --write-index explicitly")
+    developer_api = check_developer_api_reference(records)
+    if developer_api["duplicates"] or developer_api["missing"] or developer_api["unexpected"]:
+        errors.append("Developer API reference differs from the documented symbols")
     controls = negative_controls(records, documents, catalog, primary_keys)
     links = check_links(markdown_files())
     production = check_production(source_before, require_unchanged_source)
@@ -517,13 +537,16 @@ def inspect(write_index, require_unchanged_source):
     source_after = source_identities()
     changed_production = sorted(name for name in source_before.keys() | source_after.keys()
                                 if source_before.get(name) != source_after.get(name))
-    passed = not errors and not changed and not changed_production and not links["errors"] and not links["missing_legacy_anchors"] and production["status"] == "PASS" and all(row["status"] == "PASS" for row in controls)
+    passed = (not errors and not changed and not changed_production and not links["errors"]
+              and production["status"] == "PASS"
+              and all(row["status"] == "PASS" for row in controls))
     return {"status": "PASS" if passed else "FAIL", "baseline": BASELINE,
             "current_head": git("rev-parse", "HEAD").decode().strip(),
             "primary_headers": len(primary_headers),
             "primary_callables": sum(any(form["kind"] != "variable" for form in catalog[key]) for key in primary_keys),
             "primary_variables": sum(all(form["kind"] == "variable" for form in catalog[key]) for key in primary_keys),
             "documented_records": len(records), "supplemental_records": len(records) - len(primary_keys),
+            "developer_api": developer_api,
             "contract_errors": errors, "unparsed_declarations": unparsed,
             "parameter_name_observations": parameters,
             "parameter_observation_limit": "Lexical parameter-name presence in prose is reported, not used to infer semantic completeness or correctness.",

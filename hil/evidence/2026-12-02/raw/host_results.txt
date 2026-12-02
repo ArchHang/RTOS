@@ -1,0 +1,93 @@
+[usb_host_baseline_O2]
+USBHOST|DONE|case=queue-full|fail=0
+USBHOST|DONE|case=thread-full|fail=0
+USBHOST|DONE|case=controller-fail|fail=0
+USBHOST|DONE|case=media|fail=0
+USBHOST|DONE|case=transport|fail=0
+USBHOST|CHECK|configuration_zero_disconnects|FAIL
+USBHOST|CHECK|configuration_zero_closes_data_endpoints|FAIL
+USBHOST|CHECK|configuration_zero_cancels_receivers|FAIL
+USBHOST|CHECK|configuration_zero_discards_rx|FAIL
+USBHOST|CHECK|configuration_zero_blocks_write|FAIL
+USBHOST|CHECK|configuration_one_resets_bot_stage|FAIL
+USBHOST|CHECK|configuration_one_to_one_reopens_cleanly|FAIL
+USBHOST|DONE|case=configuration|fail=7
+USBHOST|CHECK|default_interface_retains_out_request|FAIL
+USBHOST|CHECK|default_interface_stalls_control_request|FAIL
+USBHOST|CHECK|default_interface_retains_out_request|FAIL
+USBHOST|CHECK|default_interface_stalls_control_request|FAIL
+USBHOST|CHECK|default_interface_retains_out_request|FAIL
+USBHOST|CHECK|default_interface_stalls_control_request|FAIL
+USBHOST|CHECK|default_interface_keeps_cdc_readable|FAIL
+USBHOST|DONE|case=interface|fail=7
+
+[usb_host_final_O0]
+USBHOST|DONE|case=queue-full|fail=0
+USBHOST|DONE|case=thread-full|fail=0
+USBHOST|DONE|case=controller-fail|fail=0
+USBHOST|DONE|case=media|fail=0
+USBHOST|DONE|case=transport|fail=0
+USBHOST|DONE|case=configuration|fail=0
+USBHOST|DONE|case=interface|fail=0
+
+[usb_host_final_O2]
+USBHOST|DONE|case=queue-full|fail=0
+USBHOST|DONE|case=thread-full|fail=0
+USBHOST|DONE|case=controller-fail|fail=0
+USBHOST|DONE|case=media|fail=0
+USBHOST|DONE|case=transport|fail=0
+USBHOST|DONE|case=configuration|fail=0
+USBHOST|DONE|case=interface|fail=0
+
+[usb_host_final_O3]
+USBHOST|DONE|case=queue-full|fail=0
+USBHOST|DONE|case=thread-full|fail=0
+USBHOST|DONE|case=controller-fail|fail=0
+USBHOST|DONE|case=media|fail=0
+USBHOST|DONE|case=transport|fail=0
+USBHOST|DONE|case=configuration|fail=0
+USBHOST|DONE|case=interface|fail=0
+
+[usb_host_final_readonly]
+USBHOST|DONE|case=queue-full|fail=0
+USBHOST|DONE|case=thread-full|fail=0
+USBHOST|DONE|case=controller-fail|fail=0
+USBHOST|DONE|case=media|fail=0
+USBHOST|DONE|case=transport|fail=0
+USBHOST|DONE|case=configuration|fail=0
+USBHOST|DONE|case=interface|fail=0
+
+[memory_host_final_O0]
+summary passed=23 failed=0
+fixture_exit=0
+heap_alignment_exit=0
+pool_alignment_exit=0
+
+[memory_host_final_O2]
+summary passed=23 failed=0
+fixture_exit=0
+heap_alignment_exit=0
+pool_alignment_exit=0
+
+[memory_host_final_O3]
+summary passed=23 failed=0
+fixture_exit=0
+heap_alignment_exit=0
+pool_alignment_exit=0
+
+[memory_host_final_small_heaps]
+summary passed=23 failed=0
+fixture_exit=0
+heap_alignment_exit=0
+pool_alignment_exit=0
+heap_configured=8 usable=0 init=PARAM
+heap_configured=23 usable=0 init=PARAM
+heap_configured=24 usable=16 smallest_tail=0 init=OK
+heap_configured=25 usable=16 smallest_tail=0 init=OK
+heap_configured=31 usable=16 smallest_tail=0 init=OK
+heap_configured=32 usable=24 smallest_tail=0 init=OK
+heap_configured=33 usable=24 smallest_tail=0 init=OK
+heap_configured=39 usable=24 smallest_tail=0 init=OK
+heap_configured=40 usable=32 smallest_tail=16 init=OK
+heap_configured=41 usable=32 smallest_tail=16 init=OK
+

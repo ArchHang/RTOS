@@ -1,0 +1,10 @@
+{
+  "board": "STM32F446RE",
+  "full_capture_post_flash_seconds": 913.7034302,
+  "firmware_capture_matches_build": true,
+  "core_and_rtos_inputs_matched": 87,
+  "hiltarget_inputs_matched": 12,
+  "restored_flash_bytes": 524288,
+  "original_two_reads_equal": true,
+  "restore_readback_matches": true
+}

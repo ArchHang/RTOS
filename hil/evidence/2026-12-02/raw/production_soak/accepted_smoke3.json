@@ -1,0 +1,26 @@
+{
+  "status": "PASS",
+  "declared_seconds": 12,
+  "board_ticks": 12088,
+  "tick_hz": 1000,
+  "host_capture_seconds": 16.784753,
+  "progress_samples": 3,
+  "worker_count": 16,
+  "checks_passed": 174,
+  "validated_source_packets": 26537,
+  "timer_irq_entries": 29457,
+  "triple_nested_irqs": 278,
+  "pipeline": {
+    "offered": 1662,
+    "admitted": 1658,
+    "committed": 1633,
+    "aborted": 25,
+    "rejected": 4
+  },
+  "usb_commits": 1633,
+  "fpu_rounds": [
+    1095,
+    1095
+  ],
+  "heap_allocations": 487
+}

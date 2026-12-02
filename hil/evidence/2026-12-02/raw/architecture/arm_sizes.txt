@@ -1,0 +1,18 @@
+audit_before_O2
+   5633	      0	     72	   5705	   1649	RTOS\Core\Src\rtos_task.o
+   2320	      4	    904	   3228	    c9c	RTOS\Core\Src\rtos_sched.o
+00000000 0000008c T rtos_sched_tick
+   3013	      0	      0	   3013	    bc5	RTOS\IPC\rtos_queue.o
+   2907	      0	   1477	   4384	   1120	RTOS\Services\rtos_timer.o
+   5305	      0	  18217	  23522	   5be2	RTOS\USB\rtos_usb_osal.o
+00000000 00000020 b s_isr_table
+00000000 0000013c T rtos_usb_register_isr
+audit_after_O2
+   5493	      0	     72	   5565	   15bd	RTOS\Core\Src\rtos_task.o
+   2332	      4	    904	   3240	    ca8	RTOS\Core\Src\rtos_sched.o
+00000000 00000094 T rtos_sched_tick
+   2441	      0	      0	   2441	    989	RTOS\IPC\rtos_queue.o
+   2899	      0	   1477	   4376	   1118	RTOS\Services\rtos_timer.o
+   5241	      0	  18209	  23450	   5b9a	RTOS\USB\rtos_usb_osal.o
+00000000 00000018 b s_isr_table
+00000000 00000104 T rtos_usb_register_isr

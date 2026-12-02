@@ -1,0 +1,594 @@
+System init done
+[FAULT-TEST] send '1'..'9' via USART2 (each test halts, reset between):
+  1: BusFault    precise read  @0x20020000
+  2: INVSTATE    call non-Thumb address
+  3: DIVBYZERO   (DIV_0_TRP enabled)
+  4: stack demo  (margin + magic + BusFault)
+  5: UNDEFINSTR  execute UDF halfword
+  6: UNALIGNED ldrd misaligned (always faults)
+  7: BusFault    write @0x20020000 (imprecise expected)
+  8: real stack overflow (SP below base)
+  9: fault inside USART2 ISR (send '9', then any byte)
+STRESS|BEGIN|seed=3735928559 seconds=912 queue_capacity=8 workers=16 priorities=5..20 synthetic=1 inject=0
+STRESS|CHECK|name=payload_matches_host_golden status=PASS
+STRESS|CHECK|name=checksum_matches_host_golden status=PASS
+STRESS|CHECK|name=payload_matches_host_golden status=PASS
+STRESS|CHECK|name=checksum_matches_host_golden status=PASS
+STRESS|CHECK|name=payload_matches_host_golden status=PASS
+STRESS|CHECK|name=checksum_matches_host_golden status=PASS
+STRESS|CHECK|name=payload_matches_host_golden status=PASS
+STRESS|CHECK|name=checksum_matches_host_golden status=PASS
+STRESS|CHECK|name=initialize_sixteen_workers_and_ipc status=PASS
+STRESS|CHECK|name=start_soak_pipeline_usb_and_fpu status=PASS
+STRESS|CHECK|name=start_two_hardware_interrupt_sources status=PASS
+STRESS|CHECK|name=phase_irq_snapshot_start status=PASS
+STRESS|PHASE|phase=1 ticks=304000
+STRESS|PROGRESS|ticks=5000 phase=1 recv=14258 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=5|offered=896|admitted=894|committed=879|aborted=13|errors=0
+STRESS|PROGRESS|ticks=10000 phase=1 recv=28523 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=10|offered=1786|admitted=1784|committed=1754|aborted=27|errors=0
+STRESS|PROGRESS|ticks=15000 phase=1 recv=42783 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=15|offered=2678|admitted=2676|committed=2633|aborted=41|errors=0
+STRESS|PROGRESS|ticks=20000 phase=1 recv=57023 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=20|offered=3567|admitted=3565|committed=3510|aborted=55|errors=0
+STRESS|PROGRESS|ticks=25000 phase=1 recv=71282 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=25|offered=4461|admitted=4459|committed=4386|aborted=69|errors=0
+STRESS|PROGRESS|ticks=30000 phase=1 recv=85540 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=30|offered=5349|admitted=5347|committed=5262|aborted=83|errors=0
+STRESS|PROGRESS|ticks=35000 phase=1 recv=99795 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=35|offered=6242|admitted=6240|committed=6141|aborted=97|errors=0
+STRESS|PROGRESS|ticks=40000 phase=1 recv=114047 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=40|offered=7130|admitted=7128|committed=7015|aborted=111|errors=0
+STRESS|PROGRESS|ticks=45000 phase=1 recv=128288 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=45|offered=8021|admitted=8019|committed=7892|aborted=125|errors=0
+STRESS|PROGRESS|ticks=50000 phase=1 recv=142545 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=50|offered=8913|admitted=8911|committed=8771|aborted=139|errors=0
+STRESS|PROGRESS|ticks=55000 phase=1 recv=156806 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=55|offered=9805|admitted=9803|committed=9646|aborted=153|errors=0
+STRESS|PROGRESS|ticks=60000 phase=1 recv=171072 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=60|offered=10695|admitted=10693|committed=10524|aborted=167|errors=0
+STRESS|PROGRESS|ticks=65000 phase=1 recv=185331 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=65|offered=11587|admitted=11585|committed=11403|aborted=180|errors=0
+STRESS|PROGRESS|ticks=70000 phase=1 recv=199585 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=70|offered=12477|admitted=12475|committed=12278|aborted=194|errors=0
+STRESS|PROGRESS|ticks=75000 phase=1 recv=213842 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=75|offered=13370|admitted=13368|committed=13158|aborted=208|errors=0
+STRESS|PROGRESS|ticks=80000 phase=1 recv=228097 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=80|offered=14260|admitted=14258|committed=14035|aborted=222|errors=0
+STRESS|PROGRESS|ticks=85000 phase=1 recv=242365 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=85|offered=15152|admitted=15150|committed=14911|aborted=236|errors=0
+STRESS|PROGRESS|ticks=90000 phase=1 recv=256627 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=90|offered=16042|admitted=16040|committed=15788|aborted=250|errors=0
+STRESS|PROGRESS|ticks=95000 phase=1 recv=270884 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=95|offered=16936|admitted=16934|committed=16668|aborted=264|errors=0
+STRESS|PROGRESS|ticks=100000 phase=1 recv=285138 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=100|offered=17824|admitted=17822|committed=17542|aborted=278|errors=0
+STRESS|PROGRESS|ticks=105000 phase=1 recv=299391 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=105|offered=18716|admitted=18714|committed=18420|aborted=292|errors=0
+STRESS|PROGRESS|ticks=110000 phase=1 recv=313646 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=110|offered=19607|admitted=19605|committed=19299|aborted=306|errors=0
+STRESS|PROGRESS|ticks=115000 phase=1 recv=327901 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=115|offered=20498|admitted=20496|committed=20173|aborted=320|errors=0
+STRESS|PROGRESS|ticks=120000 phase=1 recv=342152 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=120|offered=21389|admitted=21387|committed=21051|aborted=334|errors=0
+STRESS|PROGRESS|ticks=125000 phase=1 recv=356400 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=125|offered=22278|admitted=22276|committed=21926|aborted=348|errors=0
+STRESS|PROGRESS|ticks=130000 phase=1 recv=370653 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=130|offered=23170|admitted=23168|committed=22804|aborted=361|errors=0
+STRESS|PROGRESS|ticks=135000 phase=1 recv=384896 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=135|offered=24061|admitted=24059|committed=23680|aborted=375|errors=0
+STRESS|PROGRESS|ticks=140000 phase=1 recv=399147 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=140|offered=24950|admitted=24948|committed=24558|aborted=389|errors=0
+STRESS|PROGRESS|ticks=145000 phase=1 recv=413406 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=145|offered=25843|admitted=25841|committed=25435|aborted=403|errors=0
+STRESS|PROGRESS|ticks=150000 phase=1 recv=427660 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=150|offered=26732|admitted=26730|committed=26311|aborted=417|errors=0
+STRESS|PROGRESS|ticks=155000 phase=1 recv=441914 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=155|offered=27625|admitted=27623|committed=27190|aborted=431|errors=0
+STRESS|PROGRESS|ticks=160000 phase=1 recv=456173 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=160|offered=28514|admitted=28512|committed=28064|aborted=445|errors=0
+STRESS|PROGRESS|ticks=165000 phase=1 recv=470430 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=165|offered=29406|admitted=29404|committed=28943|aborted=459|errors=0
+STRESS|PROGRESS|ticks=170000 phase=1 recv=484692 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=170|offered=30298|admitted=30296|committed=29822|aborted=473|errors=0
+STRESS|PROGRESS|ticks=175000 phase=1 recv=498945 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=175|offered=31187|admitted=31185|committed=30696|aborted=487|errors=0
+STRESS|PROGRESS|ticks=180000 phase=1 recv=513200 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=180|offered=32080|admitted=32078|committed=31574|aborted=501|errors=0
+STRESS|PROGRESS|ticks=185000 phase=1 recv=527461 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=185|offered=32970|admitted=32968|committed=32451|aborted=515|errors=0
+STRESS|PROGRESS|ticks=190000 phase=1 recv=541720 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=190|offered=33861|admitted=33859|committed=33328|aborted=529|errors=0
+STRESS|PROGRESS|ticks=195000 phase=1 recv=555968 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=195|offered=34753|admitted=34751|committed=34205|aborted=542|errors=0
+STRESS|PROGRESS|ticks=200000 phase=1 recv=570224 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=200|offered=35642|admitted=35640|committed=35084|aborted=556|errors=0
+STRESS|PROGRESS|ticks=205000 phase=1 recv=584476 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=205|offered=36535|admitted=36533|committed=35959|aborted=570|errors=0
+STRESS|PROGRESS|ticks=210000 phase=1 recv=598729 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=210|offered=37424|admitted=37422|committed=36836|aborted=584|errors=0
+STRESS|PROGRESS|ticks=215000 phase=1 recv=612987 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=215|offered=38317|admitted=38315|committed=37715|aborted=598|errors=0
+STRESS|PROGRESS|ticks=220000 phase=1 recv=627235 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=220|offered=39205|admitted=39203|committed=38589|aborted=612|errors=0
+STRESS|PROGRESS|ticks=225000 phase=1 recv=641487 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=225|offered=40098|admitted=40096|committed=39468|aborted=626|errors=0
+STRESS|PROGRESS|ticks=230000 phase=1 recv=655735 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=230|offered=40987|admitted=40985|committed=40344|aborted=640|errors=0
+STRESS|PROGRESS|ticks=235000 phase=1 recv=669991 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=235|offered=41879|admitted=41877|committed=41221|aborted=654|errors=0
+STRESS|PROGRESS|ticks=240000 phase=1 recv=684243 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=240|offered=42768|admitted=42766|committed=42096|aborted=668|errors=0
+STRESS|PROGRESS|ticks=245000 phase=1 recv=698503 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=245|offered=43660|admitted=43658|committed=42975|aborted=682|errors=0
+STRESS|PROGRESS|ticks=250000 phase=1 recv=712752 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=250|offered=44552|admitted=44550|committed=43851|aborted=696|errors=0
+STRESS|PROGRESS|ticks=255000 phase=1 recv=727004 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=255|offered=45442|admitted=45440|committed=44729|aborted=709|errors=0
+STRESS|PROGRESS|ticks=260000 phase=1 recv=741257 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=260|offered=46332|admitted=46330|committed=45607|aborted=723|errors=0
+STRESS|PROGRESS|ticks=265000 phase=1 recv=755521 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=265|offered=47224|admitted=47222|committed=46483|aborted=737|errors=0
+STRESS|PROGRESS|ticks=270000 phase=1 recv=769782 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=270|offered=48116|admitted=48114|committed=47360|aborted=751|errors=0
+STRESS|PROGRESS|ticks=275000 phase=1 recv=784027 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=275|offered=49006|admitted=49004|committed=48237|aborted=765|errors=0
+STRESS|PROGRESS|ticks=280000 phase=1 recv=798278 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=280|offered=49896|admitted=49894|committed=49113|aborted=779|errors=0
+STRESS|PROGRESS|ticks=285000 phase=1 recv=812530 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=285|offered=50788|admitted=50786|committed=49989|aborted=793|errors=0
+STRESS|PROGRESS|ticks=290000 phase=1 recv=826793 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=290|offered=51679|admitted=51677|committed=50869|aborted=807|errors=0
+STRESS|PROGRESS|ticks=295000 phase=1 recv=841051 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=295|offered=52570|admitted=52568|committed=51744|aborted=821|errors=0
+STRESS|PROGRESS|ticks=300000 phase=1 recv=855308 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=300|offered=53460|admitted=53458|committed=52621|aborted=835|errors=0
+STRESS|CHECK|name=phase_irq_snapshot_end status=PASS
+STRESS|CHECK|name=all_sixteen_workers_progress_each_phase status=PASS
+STRESS|PROGRESS|ticks=304000 phase=1 recv=866755 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=304|offered=54177|admitted=54175|committed=53323|aborted=846|errors=0
+STRESS|CHECK|name=phase_irq_snapshot_start status=PASS
+STRESS|PHASE|phase=2 ticks=304000
+STRESS|PROGRESS|ticks=5000 phase=2 recv=871795 errors=0 full=4744
+SOAK|PIPE_PROGRESS|seconds=309|offered=54490|admitted=54487|committed=53636|aborted=851|errors=0
+STRESS|PROGRESS|ticks=10000 phase=2 recv=876795 errors=0 full=9460
+SOAK|PIPE_PROGRESS|seconds=314|offered=54803|admitted=54800|committed=53943|aborted=856|errors=0
+STRESS|PROGRESS|ticks=15000 phase=2 recv=881795 errors=0 full=14184
+SOAK|PIPE_PROGRESS|seconds=319|offered=55116|admitted=55113|committed=54250|aborted=861|errors=0
+STRESS|PROGRESS|ticks=20000 phase=2 recv=886795 errors=0 full=18918
+SOAK|PIPE_PROGRESS|seconds=324|offered=55429|admitted=55426|committed=54559|aborted=866|errors=0
+STRESS|PROGRESS|ticks=25000 phase=2 recv=891795 errors=0 full=23644
+SOAK|PIPE_PROGRESS|seconds=329|offered=55740|admitted=55737|committed=54866|aborted=870|errors=0
+STRESS|PROGRESS|ticks=30000 phase=2 recv=896795 errors=0 full=28401
+SOAK|PIPE_PROGRESS|seconds=334|offered=56053|admitted=56050|committed=55173|aborted=875|errors=0
+STRESS|PROGRESS|ticks=35000 phase=2 recv=901795 errors=0 full=33117
+SOAK|PIPE_PROGRESS|seconds=339|offered=56366|admitted=56363|committed=55483|aborted=880|errors=0
+STRESS|PROGRESS|ticks=40000 phase=2 recv=906795 errors=0 full=37857
+SOAK|PIPE_PROGRESS|seconds=344|offered=56678|admitted=56675|committed=55790|aborted=885|errors=0
+STRESS|PROGRESS|ticks=45000 phase=2 recv=911795 errors=0 full=42608
+SOAK|PIPE_PROGRESS|seconds=349|offered=56989|admitted=56986|committed=56096|aborted=890|errors=0
+STRESS|PROGRESS|ticks=50000 phase=2 recv=916795 errors=0 full=47350
+SOAK|PIPE_PROGRESS|seconds=354|offered=57303|admitted=57300|committed=56405|aborted=895|errors=0
+STRESS|PROGRESS|ticks=55000 phase=2 recv=921795 errors=0 full=52066
+SOAK|PIPE_PROGRESS|seconds=359|offered=57616|admitted=57613|committed=56712|aborted=900|errors=0
+STRESS|PROGRESS|ticks=60000 phase=2 recv=926795 errors=0 full=56809
+SOAK|PIPE_PROGRESS|seconds=364|offered=57928|admitted=57925|committed=57019|aborted=905|errors=0
+STRESS|PROGRESS|ticks=65000 phase=2 recv=931795 errors=0 full=61555
+SOAK|PIPE_PROGRESS|seconds=369|offered=58241|admitted=58238|committed=57328|aborted=909|errors=0
+STRESS|PROGRESS|ticks=70000 phase=2 recv=936795 errors=0 full=66289
+SOAK|PIPE_PROGRESS|seconds=374|offered=58554|admitted=58551|committed=57637|aborted=914|errors=0
+STRESS|PROGRESS|ticks=75000 phase=2 recv=941795 errors=0 full=71014
+SOAK|PIPE_PROGRESS|seconds=379|offered=58865|admitted=58862|committed=57943|aborted=919|errors=0
+STRESS|PROGRESS|ticks=80000 phase=2 recv=946795 errors=0 full=75749
+SOAK|PIPE_PROGRESS|seconds=384|offered=59177|admitted=59174|committed=58250|aborted=924|errors=0
+STRESS|PROGRESS|ticks=85000 phase=2 recv=951795 errors=0 full=80486
+SOAK|PIPE_PROGRESS|seconds=389|offered=59491|admitted=59488|committed=58558|aborted=929|errors=0
+STRESS|PROGRESS|ticks=90000 phase=2 recv=956795 errors=0 full=85225
+SOAK|PIPE_PROGRESS|seconds=394|offered=59803|admitted=59800|committed=58865|aborted=934|errors=0
+STRESS|PROGRESS|ticks=95000 phase=2 recv=961795 errors=0 full=89962
+SOAK|PIPE_PROGRESS|seconds=399|offered=60116|admitted=60113|committed=59174|aborted=939|errors=0
+STRESS|PROGRESS|ticks=100000 phase=2 recv=966795 errors=0 full=94687
+SOAK|PIPE_PROGRESS|seconds=404|offered=60428|admitted=60425|committed=59480|aborted=944|errors=0
+STRESS|PROGRESS|ticks=105000 phase=2 recv=971795 errors=0 full=99406
+SOAK|PIPE_PROGRESS|seconds=409|offered=60741|admitted=60738|committed=59788|aborted=949|errors=0
+STRESS|PROGRESS|ticks=110000 phase=2 recv=976795 errors=0 full=104143
+SOAK|PIPE_PROGRESS|seconds=414|offered=61052|admitted=61049|committed=60095|aborted=953|errors=0
+STRESS|PROGRESS|ticks=115000 phase=2 recv=981795 errors=0 full=108867
+SOAK|PIPE_PROGRESS|seconds=419|offered=61366|admitted=61363|committed=60404|aborted=958|errors=0
+STRESS|PROGRESS|ticks=120000 phase=2 recv=986795 errors=0 full=113632
+SOAK|PIPE_PROGRESS|seconds=424|offered=61679|admitted=61676|committed=60712|aborted=963|errors=0
+STRESS|PROGRESS|ticks=125000 phase=2 recv=991795 errors=0 full=118388
+SOAK|PIPE_PROGRESS|seconds=429|offered=61989|admitted=61986|committed=61018|aborted=968|errors=0
+STRESS|PROGRESS|ticks=130000 phase=2 recv=996795 errors=0 full=123142
+SOAK|PIPE_PROGRESS|seconds=434|offered=62301|admitted=62298|committed=61325|aborted=973|errors=0
+STRESS|PROGRESS|ticks=135000 phase=2 recv=1001795 errors=0 full=127891
+SOAK|PIPE_PROGRESS|seconds=439|offered=62616|admitted=62613|committed=61635|aborted=978|errors=0
+STRESS|PROGRESS|ticks=140000 phase=2 recv=1006795 errors=0 full=132617
+SOAK|PIPE_PROGRESS|seconds=444|offered=62929|admitted=62926|committed=61942|aborted=983|errors=0
+STRESS|PROGRESS|ticks=145000 phase=2 recv=1011795 errors=0 full=137364
+SOAK|PIPE_PROGRESS|seconds=449|offered=63242|admitted=63239|committed=62250|aborted=988|errors=0
+STRESS|PROGRESS|ticks=150000 phase=2 recv=1016795 errors=0 full=142088
+SOAK|PIPE_PROGRESS|seconds=454|offered=63551|admitted=63548|committed=62556|aborted=992|errors=0
+STRESS|PROGRESS|ticks=155000 phase=2 recv=1021795 errors=0 full=146852
+SOAK|PIPE_PROGRESS|seconds=459|offered=63864|admitted=63861|committed=62864|aborted=997|errors=0
+STRESS|PROGRESS|ticks=160000 phase=2 recv=1026795 errors=0 full=151557
+SOAK|PIPE_PROGRESS|seconds=464|offered=64178|admitted=64175|committed=63173|aborted=1002|errors=0
+STRESS|PROGRESS|ticks=165000 phase=2 recv=1031795 errors=0 full=156303
+SOAK|PIPE_PROGRESS|seconds=469|offered=64491|admitted=64488|committed=63479|aborted=1007|errors=0
+STRESS|PROGRESS|ticks=170000 phase=2 recv=1036795 errors=0 full=161030
+SOAK|PIPE_PROGRESS|seconds=474|offered=64802|admitted=64799|committed=63787|aborted=1012|errors=0
+STRESS|PROGRESS|ticks=175000 phase=2 recv=1041795 errors=0 full=165758
+SOAK|PIPE_PROGRESS|seconds=479|offered=65116|admitted=65113|committed=64096|aborted=1017|errors=0
+STRESS|PROGRESS|ticks=180000 phase=2 recv=1046795 errors=0 full=170494
+SOAK|PIPE_PROGRESS|seconds=484|offered=65429|admitted=65426|committed=64403|aborted=1022|errors=0
+STRESS|PROGRESS|ticks=185000 phase=2 recv=1051795 errors=0 full=175246
+SOAK|PIPE_PROGRESS|seconds=489|offered=65741|admitted=65738|committed=64711|aborted=1027|errors=0
+STRESS|PROGRESS|ticks=190000 phase=2 recv=1056795 errors=0 full=179973
+SOAK|PIPE_PROGRESS|seconds=494|offered=66053|admitted=66050|committed=65018|aborted=1032|errors=0
+STRESS|PROGRESS|ticks=195000 phase=2 recv=1061795 errors=0 full=184709
+SOAK|PIPE_PROGRESS|seconds=499|offered=66366|admitted=66363|committed=65325|aborted=1036|errors=0
+STRESS|PROGRESS|ticks=200000 phase=2 recv=1066795 errors=0 full=189440
+SOAK|PIPE_PROGRESS|seconds=504|offered=66678|admitted=66675|committed=65633|aborted=1041|errors=0
+STRESS|PROGRESS|ticks=205000 phase=2 recv=1071795 errors=0 full=194154
+SOAK|PIPE_PROGRESS|seconds=509|offered=66990|admitted=66987|committed=65941|aborted=1046|errors=0
+STRESS|PROGRESS|ticks=210000 phase=2 recv=1076795 errors=0 full=198874
+SOAK|PIPE_PROGRESS|seconds=514|offered=67303|admitted=67300|committed=66248|aborted=1051|errors=0
+STRESS|PROGRESS|ticks=215000 phase=2 recv=1081795 errors=0 full=203593
+SOAK|PIPE_PROGRESS|seconds=519|offered=67615|admitted=67612|committed=66556|aborted=1056|errors=0
+STRESS|PROGRESS|ticks=220000 phase=2 recv=1086795 errors=0 full=208353
+SOAK|PIPE_PROGRESS|seconds=524|offered=67928|admitted=67925|committed=66864|aborted=1061|errors=0
+STRESS|PROGRESS|ticks=225000 phase=2 recv=1091795 errors=0 full=213085
+SOAK|PIPE_PROGRESS|seconds=529|offered=68240|admitted=68237|committed=67169|aborted=1066|errors=0
+STRESS|PROGRESS|ticks=230000 phase=2 recv=1096795 errors=0 full=217805
+SOAK|PIPE_PROGRESS|seconds=534|offered=68553|admitted=68550|committed=67478|aborted=1071|errors=0
+STRESS|PROGRESS|ticks=235000 phase=2 recv=1101795 errors=0 full=222551
+SOAK|PIPE_PROGRESS|seconds=539|offered=68865|admitted=68862|committed=67787|aborted=1075|errors=0
+STRESS|PROGRESS|ticks=240000 phase=2 recv=1106795 errors=0 full=227293
+SOAK|PIPE_PROGRESS|seconds=544|offered=69177|admitted=69174|committed=68094|aborted=1080|errors=0
+STRESS|PROGRESS|ticks=245000 phase=2 recv=1111795 errors=0 full=232002
+SOAK|PIPE_PROGRESS|seconds=549|offered=69492|admitted=69489|committed=68402|aborted=1085|errors=0
+STRESS|PROGRESS|ticks=250000 phase=2 recv=1116795 errors=0 full=236732
+SOAK|PIPE_PROGRESS|seconds=554|offered=69803|admitted=69800|committed=68710|aborted=1090|errors=0
+STRESS|PROGRESS|ticks=255000 phase=2 recv=1121795 errors=0 full=241466
+SOAK|PIPE_PROGRESS|seconds=559|offered=70116|admitted=70113|committed=69016|aborted=1095|errors=0
+STRESS|PROGRESS|ticks=260000 phase=2 recv=1126795 errors=0 full=246205
+SOAK|PIPE_PROGRESS|seconds=564|offered=70428|admitted=70425|committed=69323|aborted=1100|errors=0
+STRESS|PROGRESS|ticks=265000 phase=2 recv=1131795 errors=0 full=250941
+SOAK|PIPE_PROGRESS|seconds=569|offered=70741|admitted=70738|committed=69633|aborted=1105|errors=0
+STRESS|PROGRESS|ticks=270000 phase=2 recv=1136795 errors=0 full=255655
+SOAK|PIPE_PROGRESS|seconds=574|offered=71053|admitted=71050|committed=69938|aborted=1110|errors=0
+STRESS|PROGRESS|ticks=275000 phase=2 recv=1141795 errors=0 full=260380
+SOAK|PIPE_PROGRESS|seconds=579|offered=71366|admitted=71363|committed=70246|aborted=1115|errors=0
+STRESS|PROGRESS|ticks=280000 phase=2 recv=1146795 errors=0 full=265113
+SOAK|PIPE_PROGRESS|seconds=584|offered=71677|admitted=71674|committed=70554|aborted=1119|errors=0
+STRESS|PROGRESS|ticks=285000 phase=2 recv=1151795 errors=0 full=269860
+SOAK|PIPE_PROGRESS|seconds=589|offered=71991|admitted=71988|committed=70862|aborted=1124|errors=0
+STRESS|PROGRESS|ticks=290000 phase=2 recv=1156795 errors=0 full=274583
+SOAK|PIPE_PROGRESS|seconds=594|offered=72303|admitted=72300|committed=71170|aborted=1129|errors=0
+STRESS|PROGRESS|ticks=295000 phase=2 recv=1161795 errors=0 full=279327
+SOAK|PIPE_PROGRESS|seconds=599|offered=72615|admitted=72612|committed=71477|aborted=1134|errors=0
+STRESS|PROGRESS|ticks=300000 phase=2 recv=1166795 errors=0 full=284059
+SOAK|PIPE_PROGRESS|seconds=604|offered=72928|admitted=72925|committed=71786|aborted=1139|errors=0
+STRESS|CHECK|name=phase_irq_snapshot_end status=PASS
+STRESS|CHECK|name=all_sixteen_workers_progress_each_phase status=PASS
+STRESS|CHECK|name=irq_backpressure_hit status=PASS
+STRESS|CHECK|name=task_send_timeout_hit status=PASS
+STRESS|PROGRESS|ticks=304000 phase=2 recv=1170815 errors=0 full=287842
+SOAK|PIPE_PROGRESS|seconds=608|offered=73178|admitted=73175|committed=72031|aborted=1143|errors=0
+STRESS|CHECK|name=phase_irq_snapshot_start status=PASS
+STRESS|PHASE|phase=3 ticks=304000
+STRESS|PROGRESS|ticks=5000 phase=3 recv=1184481 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=613|offered=74033|admitted=74030|committed=72872|aborted=1156|errors=0
+STRESS|PROGRESS|ticks=10000 phase=3 recv=1198129 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=618|offered=74887|admitted=74884|committed=73712|aborted=1170|errors=0
+STRESS|PROGRESS|ticks=15000 phase=3 recv=1211772 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=623|offered=75739|admitted=75736|committed=74553|aborted=1183|errors=0
+STRESS|PROGRESS|ticks=20000 phase=3 recv=1225414 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=628|offered=76593|admitted=76590|committed=75391|aborted=1196|errors=0
+STRESS|PROGRESS|ticks=25000 phase=3 recv=1239050 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=633|offered=77445|admitted=77442|committed=76231|aborted=1210|errors=0
+STRESS|PROGRESS|ticks=30000 phase=3 recv=1252691 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=638|offered=78298|admitted=78295|committed=77070|aborted=1223|errors=0
+STRESS|PROGRESS|ticks=35000 phase=3 recv=1266336 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=643|offered=79150|admitted=79147|committed=77909|aborted=1236|errors=0
+STRESS|PROGRESS|ticks=40000 phase=3 recv=1279982 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=648|offered=80004|admitted=80001|committed=78750|aborted=1249|errors=0
+STRESS|PROGRESS|ticks=45000 phase=3 recv=1293622 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=653|offered=80856|admitted=80853|committed=79589|aborted=1263|errors=0
+STRESS|PROGRESS|ticks=50000 phase=3 recv=1307266 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=658|offered=81709|admitted=81706|committed=80428|aborted=1276|errors=0
+STRESS|PROGRESS|ticks=55000 phase=3 recv=1320901 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=663|offered=82559|admitted=82556|committed=81266|aborted=1289|errors=0
+STRESS|PROGRESS|ticks=60000 phase=3 recv=1334541 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=668|offered=83413|admitted=83410|committed=82105|aborted=1303|errors=0
+STRESS|PROGRESS|ticks=65000 phase=3 recv=1348179 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=673|offered=84265|admitted=84262|committed=82943|aborted=1316|errors=0
+STRESS|PROGRESS|ticks=70000 phase=3 recv=1361818 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=678|offered=85118|admitted=85115|committed=83783|aborted=1329|errors=0
+STRESS|PROGRESS|ticks=75000 phase=3 recv=1375460 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=683|offered=85970|admitted=85967|committed=84623|aborted=1343|errors=0
+STRESS|PROGRESS|ticks=80000 phase=3 recv=1389099 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=688|offered=86822|admitted=86819|committed=85460|aborted=1356|errors=0
+STRESS|PROGRESS|ticks=85000 phase=3 recv=1402737 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=693|offered=87674|admitted=87671|committed=86301|aborted=1369|errors=0
+STRESS|PROGRESS|ticks=90000 phase=3 recv=1416380 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=698|offered=88527|admitted=88524|committed=87139|aborted=1383|errors=0
+STRESS|PROGRESS|ticks=95000 phase=3 recv=1430017 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=703|offered=89379|admitted=89376|committed=87978|aborted=1396|errors=0
+STRESS|PROGRESS|ticks=100000 phase=3 recv=1443653 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=708|offered=90232|admitted=90229|committed=88818|aborted=1409|errors=0
+STRESS|PROGRESS|ticks=105000 phase=3 recv=1457297 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=713|offered=91085|admitted=91082|committed=89658|aborted=1423|errors=0
+STRESS|PROGRESS|ticks=110000 phase=3 recv=1470939 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=718|offered=91939|admitted=91936|committed=90496|aborted=1436|errors=0
+STRESS|PROGRESS|ticks=115000 phase=3 recv=1484581 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=723|offered=92790|admitted=92787|committed=91337|aborted=1449|errors=0
+STRESS|PROGRESS|ticks=120000 phase=3 recv=1498221 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=728|offered=93643|admitted=93640|committed=92176|aborted=1463|errors=0
+STRESS|PROGRESS|ticks=125000 phase=3 recv=1511867 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=733|offered=94496|admitted=94493|committed=93014|aborted=1476|errors=0
+STRESS|PROGRESS|ticks=130000 phase=3 recv=1525506 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=738|offered=95349|admitted=95346|committed=93855|aborted=1489|errors=0
+STRESS|PROGRESS|ticks=135000 phase=3 recv=1539147 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=743|offered=96201|admitted=96198|committed=94694|aborted=1503|errors=0
+STRESS|PROGRESS|ticks=140000 phase=3 recv=1552789 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=748|offered=97054|admitted=97051|committed=95532|aborted=1516|errors=0
+STRESS|PROGRESS|ticks=145000 phase=3 recv=1566426 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=753|offered=97906|admitted=97903|committed=96372|aborted=1529|errors=0
+STRESS|PROGRESS|ticks=150000 phase=3 recv=1580066 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=758|offered=98758|admitted=98755|committed=97210|aborted=1543|errors=0
+STRESS|PROGRESS|ticks=155000 phase=3 recv=1593707 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=763|offered=99610|admitted=99607|committed=98049|aborted=1556|errors=0
+STRESS|PROGRESS|ticks=160000 phase=3 recv=1607348 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=768|offered=100463|admitted=100460|committed=98889|aborted=1569|errors=0
+STRESS|PROGRESS|ticks=165000 phase=3 recv=1620987 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=773|offered=101315|admitted=101312|committed=99729|aborted=1582|errors=0
+STRESS|PROGRESS|ticks=170000 phase=3 recv=1634630 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=778|offered=102169|admitted=102166|committed=100567|aborted=1596|errors=0
+STRESS|PROGRESS|ticks=175000 phase=3 recv=1648277 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=783|offered=103021|admitted=103018|committed=101408|aborted=1609|errors=0
+STRESS|PROGRESS|ticks=180000 phase=3 recv=1661916 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=788|offered=103873|admitted=103870|committed=102246|aborted=1622|errors=0
+STRESS|PROGRESS|ticks=185000 phase=3 recv=1675556 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=793|offered=104725|admitted=104722|committed=103084|aborted=1636|errors=0
+STRESS|PROGRESS|ticks=190000 phase=3 recv=1689200 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=798|offered=105580|admitted=105577|committed=103925|aborted=1649|errors=0
+STRESS|PROGRESS|ticks=195000 phase=3 recv=1702845 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=803|offered=106432|admitted=106429|committed=104766|aborted=1662|errors=0
+STRESS|PROGRESS|ticks=200000 phase=3 recv=1716486 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=808|offered=107285|admitted=107282|committed=105603|aborted=1676|errors=0
+STRESS|PROGRESS|ticks=205000 phase=3 recv=1730136 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=813|offered=108137|admitted=108134|committed=106444|aborted=1689|errors=0
+STRESS|PROGRESS|ticks=210000 phase=3 recv=1743777 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=818|offered=108991|admitted=108988|committed=107284|aborted=1702|errors=0
+STRESS|PROGRESS|ticks=215000 phase=3 recv=1757414 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=823|offered=109843|admitted=109840|committed=108121|aborted=1716|errors=0
+STRESS|PROGRESS|ticks=220000 phase=3 recv=1771056 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=828|offered=110696|admitted=110693|committed=108962|aborted=1729|errors=0
+STRESS|PROGRESS|ticks=225000 phase=3 recv=1784696 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=833|offered=111547|admitted=111544|committed=109802|aborted=1742|errors=0
+STRESS|PROGRESS|ticks=230000 phase=3 recv=1798338 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=838|offered=112399|admitted=112396|committed=110638|aborted=1756|errors=0
+STRESS|PROGRESS|ticks=235000 phase=3 recv=1811973 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=843|offered=113252|admitted=113249|committed=111479|aborted=1769|errors=0
+STRESS|PROGRESS|ticks=240000 phase=3 recv=1825610 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=848|offered=114104|admitted=114101|committed=112317|aborted=1782|errors=0
+STRESS|PROGRESS|ticks=245000 phase=3 recv=1839250 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=853|offered=114956|admitted=114953|committed=113155|aborted=1796|errors=0
+STRESS|PROGRESS|ticks=250000 phase=3 recv=1852895 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=858|offered=115809|admitted=115806|committed=113995|aborted=1809|errors=0
+STRESS|PROGRESS|ticks=255000 phase=3 recv=1866539 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=863|offered=116662|admitted=116659|committed=114836|aborted=1822|errors=0
+STRESS|PROGRESS|ticks=260000 phase=3 recv=1880180 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=868|offered=117515|admitted=117512|committed=115673|aborted=1836|errors=0
+STRESS|PROGRESS|ticks=265000 phase=3 recv=1893819 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=873|offered=118367|admitted=118364|committed=116514|aborted=1849|errors=0
+STRESS|PROGRESS|ticks=270000 phase=3 recv=1907463 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=878|offered=119220|admitted=119217|committed=117354|aborted=1862|errors=0
+STRESS|PROGRESS|ticks=275000 phase=3 recv=1921101 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=883|offered=120073|admitted=120070|committed=118191|aborted=1876|errors=0
+STRESS|PROGRESS|ticks=280000 phase=3 recv=1934744 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=888|offered=120926|admitted=120923|committed=119032|aborted=1889|errors=0
+STRESS|PROGRESS|ticks=285000 phase=3 recv=1948379 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=893|offered=121778|admitted=121775|committed=119872|aborted=1902|errors=0
+STRESS|PROGRESS|ticks=290000 phase=3 recv=1962020 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=898|offered=122631|admitted=122628|committed=120710|aborted=1916|errors=0
+STRESS|PROGRESS|ticks=295000 phase=3 recv=1975656 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=903|offered=123483|admitted=123480|committed=121548|aborted=1929|errors=0
+STRESS|PROGRESS|ticks=300000 phase=3 recv=1989296 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=908|offered=124336|admitted=124333|committed=122388|aborted=1942|errors=0
+STRESS|CHECK|name=phase_irq_snapshot_end status=PASS
+STRESS|CHECK|name=all_sixteen_workers_progress_each_phase status=PASS
+STRESS|CHECK|name=recovery_reaches_empty_queue status=PASS
+STRESS|PROGRESS|ticks=304000 phase=3 recv=2000251 errors=0 full=0
+SOAK|PIPE_PROGRESS|seconds=912|offered=125020|admitted=125017|committed=123059|aborted=1953|errors=0
+SOAK|CLOCK|ticks=912091|tick_hz=1000
+STRESS|CHECK|name=soak_full_board_duration status=PASS
+STRESS|CHECK|name=irq_stop_restores_peripherals status=PASS
+STRESS|CHECK|name=irq_stopped_snapshot status=PASS
+STRESS|CHECK|name=bounded_graceful_queue_drain status=PASS
+STRESS|CHECK|name=all_workers_acknowledge_shutdown status=PASS
+STRESS|CHECK|name=soak_fpu_workers_stopped status=PASS
+STRESS|CHECK|name=soak_fpu_task_delete status=PASS
+STRESS|CHECK|name=soak_fpu_task_delete status=PASS
+STRESS|CHECK|name=soak_fpu_register_context status=PASS
+SOAK|FPU|rounds_a=82815|rounds_b=82815|errors=0
+SOAK|PIPE|offered=125022|admitted=125018|rejected=4|committed=123065|aborted=1953|errors=0|batches=64826|leases=1953|heap=31435|jobs=1954|pool_free=16|pool_capacity=16|checksum_agrees=1
+STRESS|CHECK|name=soak_pipeline_drained status=PASS
+SOAK|USB|commits=123065|sent=123065|acked=123065|cdc=3846|hid=3846|msc=3846|sessions=481|irq=31250|outstanding=0|errors=0
+STRESS|CHECK|name=soak_usb_drained status=PASS
+STRESS|WORKER|id=0 priority=5 heartbeat=91217 completed=91212 stack_free_words=188 switches=110289
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=1 priority=6 heartbeat=144690 completed=122108 stack_free_words=188 switches=264472
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=2 priority=7 heartbeat=140401 completed=111883 stack_free_words=188 switches=252720
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=3 priority=8 heartbeat=137968 completed=105943 stack_free_words=188 switches=246039
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=4 priority=9 heartbeat=132485 completed=91015 stack_free_words=188 switches=232698
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=5 priority=10 heartbeat=684088 completed=684078 stack_free_words=204 switches=1136609
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=6 priority=11 heartbeat=525631 completed=525621 stack_free_words=200 switches=981195
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=7 priority=12 heartbeat=425305 completed=425295 stack_free_words=200 switches=802674
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=8 priority=13 heartbeat=365426 completed=365318 stack_free_words=200 switches=710537
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=9 priority=14 heartbeat=912130 completed=912124 stack_free_words=212 switches=916646
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=10 priority=15 heartbeat=912129 completed=912123 stack_free_words=212 switches=916177
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=11 priority=16 heartbeat=912112 completed=912105 stack_free_words=212 switches=916630
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=12 priority=17 heartbeat=186082 completed=96073 stack_free_words=212 switches=348915
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=13 priority=18 heartbeat=114021 completed=0 stack_free_words=212 switches=228647
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=14 priority=19 heartbeat=96081 completed=96073 stack_free_words=188 switches=432200
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|WORKER|id=15 priority=20 heartbeat=45058 completed=45058 stack_free_words=188 switches=54286
+STRESS|CHECK|name=worker_stack_margin status=PASS
+STRESS|CHECK|name=worker_stack_magic_and_low_watermark status=PASS
+STRESS|CHECK|name=worker_is_suspended status=PASS
+STRESS|CHECK|name=worker_priority_restored status=PASS
+STRESS|CHECK|name=worker_role_has_real_result status=PASS
+STRESS|CONTROLLER|stack_free_words=606
+STRESS|CHECK|name=controller_stack_margin status=PASS
+STRESS|SOURCE|source=0 sent=122108 validated=122108 prefix=122108 pending=0
+STRESS|CHECK|name=source_has_successful_send status=PASS
+STRESS|CHECK|name=every_successful_identity_validated_exactly_once status=PASS
+STRESS|SOURCE|source=1 sent=111883 validated=111883 prefix=111883 pending=0
+STRESS|CHECK|name=source_has_successful_send status=PASS
+STRESS|CHECK|name=every_successful_identity_validated_exactly_once status=PASS
+STRESS|SOURCE|source=2 sent=105943 validated=105943 prefix=105943 pending=0
+STRESS|CHECK|name=source_has_successful_send status=PASS
+STRESS|CHECK|name=every_successful_identity_validated_exactly_once status=PASS
+STRESS|SOURCE|source=3 sent=91015 validated=91015 prefix=91015 pending=0
+STRESS|CHECK|name=source_has_successful_send status=PASS
+STRESS|CHECK|name=every_successful_identity_validated_exactly_once status=PASS
+STRESS|SOURCE|source=4 sent=622630 validated=622630 prefix=622630 pending=0
+STRESS|CHECK|name=source_has_successful_send status=PASS
+STRESS|CHECK|name=every_successful_identity_validated_exactly_once status=PASS
+STRESS|SOURCE|source=5 sent=946733 validated=946733 prefix=946733 pending=0
+STRESS|CHECK|name=source_has_successful_send status=PASS
+STRESS|CHECK|name=every_successful_identity_validated_exactly_once status=PASS
+STRESS|SEMAPHORE|accepted=1824271 taken0=912124 taken1=912123 pending=24 overflow=396094
+STRESS|CHECK|name=irq_semaphore_conservation status=PASS
+STRESS|CHECK|name=both_shared_semaphore_consumers_serviced status=PASS
+STRESS|COVERAGE|queue_recv_waiters=4 queue_send_waiters=4 sem_waiters=2 lease_waiters=2 event_waiters=3 mutex_waiters=4 pi_observed=47802 high_full=287842 recovery_empty=297478
+STRESS|CHECK|name=four_simultaneous_queue_receivers status=PASS
+STRESS|CHECK|name=blocking_queue_sender_exercised status=PASS
+STRESS|CHECK|name=two_simultaneous_semaphore_waiters status=PASS
+STRESS|CHECK|name=three_simultaneous_event_waiters status=PASS
+STRESS|CHECK|name=shared_resource_semaphore_contention status=PASS
+STRESS|CHECK|name=real_priority_inheritance_observed status=PASS
+STRESS|CHECK|name=event_any_all_timeout_exercised status=PASS
+STRESS|CHECK|name=synthetic_control_deadline status=PASS
+STRESS|CHECK|name=two_second_role_progress_watchdog status=PASS
+STRESS|CONTROL|period_ticks=10 deadline_ticks=10 jitter_max=0 response_max=1 misses=0 watchdog_misses=0
+STRESS|IRQ|entries0=912104 entries1=1308264 sent0=622630 sent1=946733 rejected0=289474 rejected1=361528 nested=17504 depth_max=2 forced=7125 errors=0
+STRESS|CHECK|name=both_real_timer_irqs status=PASS
+STRESS|CHECK|name=actual_nvic_nested_preemption status=PASS
+STRESS|CHECK|name=irq_clean_stop status=PASS
+STRESS|CHECK|name=irq_context_and_register_contracts status=PASS
+STRESS|HIGHIRQ|entries=16908241 natural=16890822 nested=759048 triple=20761 forced_requests=17504 forced_observed=17504 nonzero_samples=1743912 errors=0 running=0 restored=1 mismatch=0x0 stop_pending=0/0 restore_pending=0 sr=0x0 reload_polls=2/2 reload_timeouts=0
+STRESS|HIGHIRQ_ACCOUNT|coincident=174 spurious=89
+STRESS|CHECK|name=priority_zero_hardware_load status=PASS
+STRESS|CHECK|name=three_active_irq_levels status=PASS
+STRESS|CHECK|name=highirq_context_and_restoration status=PASS
+STRESS|MASK|safe_checks=6734234 leaks=0
+STRESS|CHECK|name=all_thread_safe_points_unmasked status=PASS
+STRESS|CHECK|name=all_fixture_wait_chains_empty status=PASS
+STRESS|CHECK|name=shared_mutex_released status=PASS
+STRESS|CHECK|name=all_resource_leases_returned status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=static_worker_delete status=PASS
+STRESS|CHECK|name=event_deinit status=PASS
+STRESS|CHECK|name=mutex_deinit status=PASS
+STRESS|CHECK|name=lease_sem_deinit status=PASS
+STRESS|CHECK|name=irq_sem_deinit status=PASS
+STRESS|CHECK|name=queue_deinit status=PASS
+SOAK|HEAP_FRAG|raw_free=28488|raw_max=28496
+STRESS|CHECK|name=soak_coalesces_full_free_span status=PASS
+STRESS|HEAP|before=28496 after=28496 max_before=28496 max_after=28496
+STRESS|CHECK|name=static_fixture_preserves_heap status=PASS
+SOAK|HEAP|allocations=35344|frees=35344
+STRESS|CHECK|name=soak_dynamic_heap_balance status=PASS
+STRESS|CHECK|name=all_runtime_contracts status=PASS
+STRESS|SUMMARY|pass=174 fail=0 worker_errors=0
+STRESS|DONE|status=0

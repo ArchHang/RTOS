@@ -5,6 +5,7 @@
 
 | 阅读目标 | 入口 |
 |---|---|
+| 开发 RTOS 应用、查阅 API 或移植 | [开发手册](developer/README.md) |
 | 快速了解工程与源码职责 | [工程README](../README.md)、[RTOS源码导览](../RTOS/README.md) |
 | 理解底层机制、API用法与完整任务/IPC例程 | [rtos_design.md](rtos_design.md) |
 | 让AI检索API、编写与检查调用 | [AGENTS.md](../AGENTS.md)、[AI指南/契约/示例](ai/README.md) |
@@ -33,6 +34,7 @@
 | [2026-11-11](logs/2026-11-11.md) | 异常入口、USB 修复、结构优化、双板边界与交错回归，以及[最新交付报告](logs/2026-11-11.md#hardening-release) |
 | [2026-11-12](logs/2026-11-12.md) | 可选分桶堆、F446 碎片与时延对照、并发回归 |
 | [2026-11-13](logs/2026-11-13.md) | 堆边界、业务轨迹、分配器对照、检查点优化与 TIM5 实测，以及[交付记录](logs/2026-11-13.md#heap-release) |
+| [2026-12-02](logs/2026-12-02.md#developer-audit) | RTOS 源码审查、F446 对照和并发回归、开发手册及[综合业务长压](logs/2026-12-02.md#production-soak) |
 
 版本库保留现行夹具、复测工具、必要原始文字证据和叙述性记录。固件、完整构建/SWD 明细、
 板卡标识与原固件备份留在本机。历史归档的删减范围见[早期清理记录](logs/2026-11-11.md#delivery-report)，

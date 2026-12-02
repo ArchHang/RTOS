@@ -295,8 +295,8 @@ rtos_status_t rtos_perf_get_task(rtos_tcb_t *tcb, rtos_perf_task_t *stats);
 - 参数：tcb：有效存活TCB，NULL选当前任务；stats：可写输出，非NULL。
 - 上下文：Thread；syscall优先级断言。
 - 阻塞：不等待；临界区读TCB并可能线性扫描栈水印。
-- 返回/副作用：stats=NULL返回NULL错误；解析后tcb=NULL返回PARAM，均不写输出；其他有效对象成功写满并OK。开启热统计时，CPU占比、run_cycles及run_time_us包含当前任务截至查询采样点的运行片段。非NULL tcb没有注册/代次/地址合法性校验。
-- 生命周期/边界：调用方保证TCB、栈寿命，不能传已删除指针。运行任务top_of_stack是保存现场位置，不保证等于正在变化的PSP。累计周期/微秒为32位，不能当无限累计时长。
+- 返回/副作用：stats=NULL返回NULL错误；当前任务不存在或给定地址不在活任务登记表中返回PARAM，均不写输出。有效对象成功写满并OK，保存SP越界或未按栈字对齐时用尽栈容量上报。开启热统计时，CPU占比、run_cycles及run_time_us包含当前任务截至查询采样点的运行片段。
+- 生命周期/边界：按地址校验活任务，与性能登记表容量无关。同址重建后的旧裸指针仍指到新任务，调用方维护句柄寿命。运行任务top_of_stack是保存现场位置。累计周期/微秒为32位，按有限观测窗口解释。
 - 源码：[声明](../../RTOS/Core/Inc/rtos_perf.h)；[实现](../../RTOS/Services/rtos_perf.c)。
 
 <a id="api-rtos_perf_task_registry_count"></a>
@@ -325,7 +325,7 @@ rtos_tcb_t *rtos_perf_task_at(uint32_t index);
 
 - 分类：internal-observer。
 - 参数：index：零起始性能注册索引。
-- 上下文：内核idle栈巡检用原始只读原语；查询与使用须遵循注册表/任务生命周期同步。
+- 上下文：性能登记表的底层观测原语；查询与使用须遵循注册表/任务生命周期同步。Idle栈巡检使用独立的活任务登记表。
 - 阻塞：不等待，无临界区。
 - 返回/副作用：index>=当前登记数返回NULL，否则返回内部TCB指针。
 - 生命周期/边界：返回值不复制也不增加引用，不阻止删除/重排；不能把该指针缓存为永久应用句柄。
@@ -1017,7 +1017,7 @@ bool rtos_usb_cdc_is_connected(uint8_t busid);
 - 参数：busid：总线ID。
 - 上下文：只读软件标志，Thread/ISR可读；不等待，无锁。
 - 阻塞：不等待。
-- 返回/副作用：busid越界false；否则返回connected。该标志在CONFIGURED事件设true，RESET/DISCONNECTED设false。
+- 返回/副作用：busid越界false；否则返回connected。该标志在CONFIGURED事件设true，RESET、DISCONNECTED、DECONFIGURED设false。
 - 生命周期/边界：不是主机已打开串口/DTR断言的保证，也不证明下一次传输必成功；它是瞬时状态。
 - 源码：[声明](../../RTOS/Core/Inc/rtos_usb.h)；[实现](../../RTOS/USB/rtos_usb_device.c)。
 
@@ -1034,7 +1034,7 @@ int rtos_usb_cdc_write(uint8_t busid, const uint8_t *data, uint32_t len, uint32_
 - 上下文：仅Thread；运行时检测ISR并返回0。
 - 阻塞：一个总tick预算覆盖TX互斥锁、旧传输完成和全部分块；0预算仍可启动一次空闲传输，但不能保证同步完成。
 - 返回/副作用：越界/NULL/len0/ISR/未连接为0；其他返回已完成块的总字节数，可短写。驱动拒绝补发ZLP时，写任务立即结束当前块的等待，仅统计此前已完成的块。
-- 生命周期/边界：每块先复制进独立内部 TX 缓存，返回后不会继续读取用户 data。超时已提交的当前块可能仍发送，且不计入返回的已完成字节。发送者在等待互斥锁前绑定会话，断开、RESET 和重新配置后旧写者不能向新会话提交数据。
+- 生命周期/边界：每块先复制进独立内部 TX 缓存，返回后不会继续读取用户 data。超时已提交的当前块可能仍发送，且不计入返回的已完成字节。发送者在等待互斥锁前绑定会话，断开、总线复位、取消配置和重新配置后旧写者不能向新会话提交数据。
 - 源码：[声明](../../RTOS/Core/Inc/rtos_usb.h)；[实现](../../RTOS/USB/rtos_usb_device.c)。
 
 <a id="api-rtos_usb_cdc_read"></a>
@@ -1050,7 +1050,7 @@ int rtos_usb_cdc_read(uint8_t busid, uint8_t *buf, uint32_t len, uint32_t timeou
 - 上下文：公共使用契约为Thread；实现仅断言检查syscall优先级，没有统一ISR拒绝，不能据偶然有数据路径推断可在ISR等待。
 - 阻塞：RX 为空且连接时，在信号量临界区内核对读操作的会话号后登记等待，使用总预算。临界区内最多两次 `memcpy` 读取环形数据。
 - 返回/副作用：非法 busid、NULL、len 为 0、未连接且无数据、超时或会话改变均返回 0，且保持 buf。成功会消费最多 len 字节。
-- 生命周期/边界：断开、RESET 和重新配置取消全部当前读等待，包括永久等待。旧调用不能读取新会话数据。断开后新发起的 CDC 读仍可取走尚存的入环字节。多个读者竞争消费数据。
+- 生命周期/边界：断开、总线复位、取消配置和重新配置取消全部当前读等待，包括永久等待。旧调用不能读取新会话数据。物理断开后新发起的 CDC 读仍可取走尚存的入环字节，取消配置则清空接收环。多个读者竞争消费数据。
 - 源码：[声明](../../RTOS/Core/Inc/rtos_usb.h)；[实现](../../RTOS/USB/rtos_usb_device.c)。
 
 <a id="api-rtos_usb_cdc_available"></a>
@@ -1114,7 +1114,7 @@ int rtos_usb_hid_write(uint8_t busid, const uint8_t *data, uint32_t len, uint32_
 - 上下文：HID开启时仅Thread，ISR运行时返回0。
 - 阻塞：总预算覆盖TX互斥、旧传输等待与本次完成等待。
 - 返回/副作用：非法输入/未连接/超时/底层失败为0，成功返回截断后的实际长度；HID关闭时固定0，不读data。
-- 生命周期/边界：数据复制到内部 HID TX 缓存后提交。超时已提交的数据可能仍在途，用户 data 在返回后可复用。发送者在等待互斥锁前绑定会话，断开、RESET 和重新配置后旧写者不能向新会话提交报告。
+- 生命周期/边界：数据复制到内部 HID TX 缓存后提交。超时已提交的数据可能仍在途，用户 data 在返回后可复用。发送者在等待互斥锁前绑定会话，断开、总线复位、取消配置和重新配置后旧写者不能向新会话提交报告。
 - 源码：[声明](../../RTOS/Core/Inc/rtos_usb.h)；[实现](../../RTOS/USB/rtos_usb_device.c)。
 
 <a id="api-rtos_usb_hid_read"></a>
@@ -1130,7 +1130,7 @@ int rtos_usb_hid_read(uint8_t busid, uint8_t *buf, uint32_t len, uint32_t timeou
 - 上下文：公共使用契约为Thread；实现为syscall优先级断言，不保证一律拒绝ISR。
 - 阻塞：无报告且连接时，在信号量临界区内核对读操作的会话号后登记等待，使用总预算。有报告时临界区复制。
 - 返回/副作用：非法输入、未连接且无数据、超时或会话改变均返回 0，且保持 buf。成功复制最多 len 字节并清空报告槽。HID 关闭固定返回 0。
-- 生命周期/边界：单报告槽，新报告在旧报告待读期间会丢弃。断开、RESET 和重新配置取消全部当前读等待，包括永久等待。旧调用不能读取新会话报告。
+- 生命周期/边界：单报告槽，新报告在旧报告待读期间会丢弃。断开、总线复位、取消配置和重新配置清空待收报告并取消全部当前读等待，包括永久等待。旧调用不能读取新会话报告。
 - 源码：[声明](../../RTOS/Core/Inc/rtos_usb.h)；[实现](../../RTOS/USB/rtos_usb_device.c)。
 
 

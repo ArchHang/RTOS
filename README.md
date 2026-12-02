@@ -200,6 +200,7 @@ USART2 音频字节流 ─▶ uart2_rx_queue ─▶ task_uart 攒满 2048 字节
 
 | 入口 | 用途 |
 |---|---|
+| [开发手册](docs/developer/README.md) | 快速开始、内核特性、全部 API 索引、编码和移植 |
 | [设计手册](docs/rtos_design.md) | 当前架构、不变式、IPC、端口、USB、资源预算和边界 |
 | [AI项目入口](AGENTS.md) / [API契约与检索](docs/ai/README.md) | 精确原型、调用上下文、生命周期、示例与调试指南 |
 | [源码导览](RTOS/README.md) | 目录职责、阅读顺序和手工构建集成 |
@@ -208,7 +209,7 @@ USART2 音频字节流 ─▶ uart2_rx_queue ─▶ task_uart 攒满 2048 字节
 | [回归报告](docs/rtos_testing_report.md) / [性能报告](docs/rtos_performance_report.md) | 实板配置、前后对照、压力结果与测量边界 |
 | [FreeRTOS设计参考](docs/freertos_design.md) / [编译原理](docs/compilation_pipeline.md) | 专题学习资料 |
 | [每日日志](docs/README.md#daily-logs) | 按日期汇总修复、结果、失败和清理记录 |
-| [本次交付报告](docs/logs/2026-11-11.md#delivery-report) | 本次源码、文档和工程归档的验收范围 |
+| [交付报告](docs/logs/2026-12-02.md#release-20261202) | 缺陷修复、架构重构、开发手册及 F446 综合长压的验收和归档 |
 
 ## 当前边界与已知限制
 
