@@ -14,6 +14,8 @@ param(
     [int]    $Scenario = 1,
     [uint32] $StressSeed = 1,
     [ValidateRange(6,900)][int] $StressSeconds = 30,
+    [ValidateRange(900,3600)][int] $SoakSeconds = 912,
+    [switch] $SoakSmoke,
     [ValidateRange(1,64)][int] $StressQueueCapacity = 8,
     [ValidateSet(512,768)][int] $CdcRxCapacity = 768,
     [switch] $StressInjectCorruption,
@@ -45,6 +47,8 @@ $LOCAL = Join-Path $HIL 'fwsrc'
 $TOOLS = 'E:\ST\STM32CubeIDE_1.13.2\STM32CubeIDE\plugins\com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.11.3.rel1.win32_1.1.100.202309141235\tools\bin'
 $MAKE  = 'E:\ST\STM32CubeIDE_1.13.2\STM32CubeIDE\plugins\com.st.stm32cube.ide.mcu.externaltools.make.win32_2.1.100.202310302056\tools\bin\make.exe'
 $env:PATH = "$TOOLS;$env:PATH"
+
+$soakDuration = if ($SoakSmoke) { 12 } else { $SoakSeconds }
 
 # ---------------------------------------------------------------- manifest ---
 # flags   : -D switches applied to every Core/Src and hil/fwsrc compilation
@@ -314,6 +318,17 @@ $VARIANTS = @{
         exclude = @('benchmark')
         extra = @('production_stress','production_irq','production_highirq')
     }
+    production_soak = @{
+        desc = 'continuous acquisition, transaction pipeline, timers and USB export'
+        flags = @('FIRMWARE_PRODUCTION_STRESS=1','PRODUCTION_SOAK=1','FIRMWARE_USB_APP=0',
+            'FIRMWARE_FAULT_TASKS=0','FIRMWARE_APP_TASKS=0',
+            "PRODUCTION_STRESS_SEED=${StressSeed}U",
+            "PRODUCTION_STRESS_SECONDS=$soakDuration",
+            "PRODUCTION_STRESS_QUEUE_CAPACITY=$StressQueueCapacity")
+        exclude = @('benchmark')
+        extra = @('production_stress','production_irq','production_highirq',
+            'production_soak_pipeline','production_soak_usb','lowlevel_fpu_probe')
+    }
     boundary = @{
         desc    = 'boundary / contract fixture (hil\fw\Src\boundary_test.c)'
         flags   = @('FIRMWARE_BOUNDARY=1','FIRMWARE_USB_APP=0','FIRMWARE_FAULT_TASKS=0','FIRMWARE_APP_TASKS=0')
@@ -348,6 +363,10 @@ if (-not $VARIANTS.ContainsKey($Variant)) {
     throw "unknown variant '$Variant'; known: $($VARIANTS.Keys -join ', ')"
 }
 $cfg = $VARIANTS[$Variant]
+if ($Variant -ne 'production_soak' -and
+    ($SoakSmoke -or $PSBoundParameters.ContainsKey('SoakSeconds'))) {
+    throw 'Soak options require the production_soak variant'
+}
 if ($Variant -eq 'portable_fixture') {
     if (-not $FixtureEntry -or -not $FixtureSource -or
         [IO.Path]::GetExtension($FixtureSource) -ne '.c' -or
@@ -403,6 +422,7 @@ if ($Variant -eq 'portable_fixture') {
 if ($CriticalMask -eq 'primask') { $configFlags += '-DRTOS_CONFIG_USE_BASEPRI=0' }
 if ($Cooperative) { $configFlags += '-DRTOS_CONFIG_USE_PREEMPTION=0' }
 if ($PerfHotpath) { $configFlags += '-DRTOS_CONFIG_PERF_HOTPATH_STATS=1' }
+if ($Variant -eq 'production_soak') { $configFlags += '-DRTOS_CONFIG_PERF_HOTPATH_STATS=1' }
 if ($Variant -eq 'startup_clock') { $configFlags += '-DRTOS_CONFIG_TICK_RATE_HZ=100U' }
 if ($DisableAssertions -or $Variant -eq 'basepri_nesting') {
     $configFlags += '-DRTOS_CONFIG_ASSERT_ENABLED=0'
@@ -448,6 +468,12 @@ if ($Variant -eq 'basepri_guard') {
 if ($Variant -eq 'usb_cdc_cursor_regression') {
     $auditLinkRaw = $auditLinkRaw.Replace('-Wl,--gc-sections',
         '-Wl,--gc-sections -Wl,--wrap=usbd_ep_start_read')
+}
+if ($Variant -eq 'production_soak') {
+    $soakUsbSymbols = @('usb_dc_init','usb_dc_deinit','usbd_set_address','usbd_get_port_speed',
+        'usbd_ep_open','usbd_ep_close','usbd_ep_start_read','usbd_ep_start_write','usbd_ep_set_stall')
+    $wrapFlags = ($soakUsbSymbols | ForEach-Object { "-Wl,--wrap=$_" }) -join ' '
+    $auditLinkRaw = $auditLinkRaw.Replace('-Wl,--gc-sections', "-Wl,--gc-sections $wrapFlags")
 }
 if ($Variant -in @('timer_supervisor','timer_dispatch_bench')) {
     $auditLinkRaw = $auditLinkRaw.Replace('-Wl,--gc-sections',
@@ -527,7 +553,8 @@ if ($cfg.extra.Count -gt 0) {
         'wrap_ipc_regression','sem_wake_bench','timer_dispatch_bench','perf_snapshot_bench',
         'mutex_release_bench','tick_timeout_bench','pool_free_bench','adc_capture',
         'bus_recovery','timer_supervisor','uart_pipeline','queue_copy','fault_diagnostics','startup_clock',
-        'robustness','robustness_msp','lowlevel','flash_diag','production_stress','basepri','basepri_guard',
+        'robustness','robustness_msp','lowlevel','flash_diag','production_stress','production_soak',
+        'basepri','basepri_guard',
         'basepri_blocking','basepri_nesting','adversarial_mutex','adversarial_wait','adversarial_lifetime',
         'adversarial_mutex_boundary','adversarial_registry','portable_fixture')) {
         # Enforce the requested warning policy for the new low-level fixtures.

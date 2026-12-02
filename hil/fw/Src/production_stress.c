@@ -25,6 +25,12 @@
 #include "rtos.h"
 #include "rtos_heap.h"
 
+#if defined(PRODUCTION_SOAK)
+#include "lowlevel_checks.h"
+#include "production_soak_pipeline.h"
+#include "production_soak_usb.h"
+#endif
+
 #ifndef PRODUCTION_STRESS_SEED
 #define PRODUCTION_STRESS_SEED 1U
 #endif
@@ -62,7 +68,11 @@
 #define STRESS_INIT_EVENT 16U
 
 _Static_assert(PRODUCTION_STRESS_SECONDS >= 6U, "Stress run must span three phases");
+#if defined(PRODUCTION_SOAK)
+_Static_assert(PRODUCTION_STRESS_SECONDS <= 3600U, "Bounded soak duration exceeded");
+#else
 _Static_assert(PRODUCTION_STRESS_SECONDS <= 900U, "Bounded stress duration exceeded");
+#endif
 _Static_assert(PRODUCTION_STRESS_QUEUE_CAPACITY >= 1U, "Queue must have storage");
 _Static_assert(PRODUCTION_STRESS_QUEUE_CAPACITY <= 64U, "Queue storage budget exceeded");
 _Static_assert(RTOS_CONFIG_TICK_RATE_HZ == 1000U, "Stress deadlines use millisecond ticks");
@@ -164,6 +174,23 @@ static uint32_t watchdog_work[STRESS_WORKERS];
 static uint32_t watchdog_heartbeat_tick[STRESS_WORKERS];
 static uint32_t watchdog_work_tick[STRESS_WORKERS];
 static uint32_t watchdog_last_check;
+
+#if defined(PRODUCTION_SOAK)
+enum {
+    SOAK_SAMPLE_MASK = 15U,
+    SOAK_FPU_TASKS = 2U,
+    SOAK_FPU_STACK_WORDS = 192U,
+    SOAK_FPU_STOP_TICKS = 100U,
+};
+
+static rtos_tcb_t soak_fpu_tasks[SOAK_FPU_TASKS];
+static _Alignas(8) rtos_stack_t soak_fpu_stacks[SOAK_FPU_TASKS][SOAK_FPU_STACK_WORDS];
+static lowlevel_fpu_context_t soak_fpu_contexts[SOAK_FPU_TASKS];
+static uint32_t soak_fpu_created;
+static uint32_t soak_completed_ticks;
+static bool soak_usb_started;
+static bool soak_pipeline_started;
+#endif
 
 uint32_t production_stress_payload(uint32_t source, uint32_t sequence, uint32_t seed)
 {
@@ -445,6 +472,11 @@ static void stress_validate_packet(const production_packet_t *packet)
         stress_record_failure("PACKET_DUPLICATE_OR_GAP", (int32_t)packet->sequence,
                               (int32_t)expected_sequence);
     }
+#if defined(PRODUCTION_SOAK)
+    if ((is_invalid == 0U) && ((packet->sequence & SOAK_SAMPLE_MASK) == 0U)) {
+        production_soak_submit(packet);
+    }
+#endif
 }
 
 static void stress_consumer(stress_worker_t *worker)
@@ -873,6 +905,147 @@ static void stress_watchdog_check(void)
     RTOS_PORT_EXIT_CRITICAL();
 }
 
+#if defined(PRODUCTION_SOAK)
+
+void lowlevel_fpu_probe_schedule(lowlevel_fpu_context_t *context)
+{
+    (void)context;
+    rtos_task_delay(11U);
+}
+
+uint32_t lowlevel_fpu_probe_check_round(lowlevel_fpu_context_t *context)
+{
+    uint32_t errors = 0U;
+    for (uint32_t index = 0U; index < LOWLEVEL_FPU_REGISTER_COUNT; ++index) {
+        if (context->observed[index] != context->expected[index]) {
+            ++errors;
+        }
+    }
+    RTOS_PORT_ENTER_CRITICAL();
+    context->errors += errors;
+    ++context->rounds;
+    const uint32_t keep_running = (context->stop_requested == 0U) ? 1U : 0U;
+    RTOS_PORT_EXIT_CRITICAL();
+    return keep_running;
+}
+
+void lowlevel_fpu_probe_finish(lowlevel_fpu_context_t *context)
+{
+    RTOS_PORT_ENTER_CRITICAL();
+    context->done = 1U;
+    RTOS_PORT_EXIT_CRITICAL();
+    for (;;) {
+        rtos_task_delay(RTOS_WAIT_FOREVER);
+    }
+}
+
+static rtos_status_t start_soak_fpu(void)
+{
+    for (uint32_t task = 0U; task < SOAK_FPU_TASKS; ++task) {
+        lowlevel_fpu_context_t *const context = &soak_fpu_contexts[task];
+        for (uint32_t index = 0U; index < LOWLEVEL_FPU_REGISTER_COUNT; ++index) {
+            context->expected[index] = UINT32_C(0x3F100000) + (task << 20U) + (index << 12U);
+        }
+        const rtos_status_t status =
+            rtos_task_create_static(&soak_fpu_tasks[task], soak_fpu_stacks[task],
+                                    SOAK_FPU_STACK_WORDS, lowlevel_fpu_probe_task,
+                                    context, 26U + task, "soak-fpu");
+        if (status != RTOS_OK) {
+            return status;
+        }
+        ++soak_fpu_created;
+    }
+    return RTOS_OK;
+}
+
+static uint32_t count_soak_fpu_done(void)
+{
+    uint32_t done = 0U;
+    RTOS_PORT_ENTER_CRITICAL();
+    for (uint32_t task = 0U; task < soak_fpu_created; ++task) {
+        done += soak_fpu_contexts[task].done;
+    }
+    RTOS_PORT_EXIT_CRITICAL();
+    return done;
+}
+
+static void stop_soak_fpu(void)
+{
+    RTOS_PORT_ENTER_CRITICAL();
+    for (uint32_t task = 0U; task < soak_fpu_created; ++task) {
+        soak_fpu_contexts[task].stop_requested = 1U;
+    }
+    RTOS_PORT_EXIT_CRITICAL();
+    const rtos_tick_t start = rtos_sched_get_tick_count();
+    while (((rtos_sched_get_tick_count() - start) < SOAK_FPU_STOP_TICKS)
+           && (count_soak_fpu_done() != soak_fpu_created)) {
+        rtos_task_delay(1U);
+    }
+    stress_check(count_soak_fpu_done() == soak_fpu_created, "soak_fpu_workers_stopped");
+    for (uint32_t task = 0U; task < soak_fpu_created; ++task) {
+        stress_check(rtos_task_delete(&soak_fpu_tasks[task]) == RTOS_OK, "soak_fpu_task_delete");
+    }
+    const uint32_t rounds_a = soak_fpu_contexts[0].rounds;
+    const uint32_t rounds_b = soak_fpu_contexts[1].rounds;
+    const uint32_t errors = soak_fpu_contexts[0].errors + soak_fpu_contexts[1].errors;
+    stress_check((rounds_a >= (PRODUCTION_STRESS_SECONDS * 20U))
+                 && (rounds_b >= (PRODUCTION_STRESS_SECONDS * 20U))
+                 && (errors == 0U), "soak_fpu_register_context");
+    stress_log("SOAK|FPU|rounds_a=%lu|rounds_b=%lu|errors=%lu\r\n",
+               (unsigned long)rounds_a, (unsigned long)rounds_b, (unsigned long)errors);
+}
+
+static rtos_status_t start_soak_extensions(void)
+{
+    rtos_status_t status = production_soak_usb_start();
+    if (status != RTOS_OK) {
+        return status;
+    }
+    soak_usb_started = true;
+    status = production_soak_start(PRODUCTION_STRESS_SEED);
+    if (status != RTOS_OK) {
+        return status;
+    }
+    soak_pipeline_started = true;
+    return start_soak_fpu();
+}
+
+static void stop_soak_extensions(void)
+{
+    if (soak_fpu_created != 0U) {
+        stop_soak_fpu();
+    }
+    if (soak_pipeline_started) {
+        stress_check(production_soak_finish() == RTOS_OK, "soak_pipeline_drained");
+    }
+    if (soak_usb_started) {
+        stress_check(production_soak_usb_finish() == RTOS_OK, "soak_usb_drained");
+    }
+}
+
+static void stress_report_soak(uint32_t elapsed)
+{
+    rtos_perf_system_t system;
+    const rtos_status_t status = rtos_perf_get_system(&system);
+    if ((status != RTOS_OK) || (system.tick_rate_hz != RTOS_CONFIG_TICK_RATE_HZ)
+        || (system.total_switches == 0U)) {
+        stress_record_failure("SOAK_PERF_SNAPSHOT", (int32_t)status, (int32_t)RTOS_OK);
+    }
+
+    rtos_tcb_t *const controller = rtos_task_get_current();
+    const rtos_prio_t priority = rtos_task_get_priority(controller);
+    if (rtos_task_set_priority(controller, STRESS_LOG_PRIORITY) != RTOS_OK) {
+        stress_record_failure("SOAK_LOG_PRIORITY", -1, 0);
+        return;
+    }
+    production_soak_report((soak_completed_ticks + elapsed) / RTOS_CONFIG_TICK_RATE_HZ);
+    if (rtos_task_set_priority(controller, priority) != RTOS_OK) {
+        stress_record_failure("SOAK_LOG_RESTORE", -1, 0);
+    }
+}
+
+#endif
+
 static void stress_run_phase(uint32_t phase, uint32_t duration)
 {
     uint32_t start = rtos_sched_get_tick_count();
@@ -893,8 +1066,11 @@ static void stress_run_phase(uint32_t phase, uint32_t duration)
         stress_observe();
         stress_watchdog_check();
         uint32_t elapsed = rtos_sched_get_tick_count() - start;
-        if (elapsed >= next_log) {
+        if ((elapsed >= next_log) && (elapsed < duration)) {
             stress_print_progress(elapsed);
+#if defined(PRODUCTION_SOAK)
+            stress_report_soak(elapsed);
+#endif
             next_log += 5000U;
         }
         rtos_task_delay(1U);
@@ -919,6 +1095,10 @@ static void stress_run_phase(uint32_t phase, uint32_t duration)
         stress_check(shared_state.queue_empty[phase] != 0U, "recovery_reaches_empty_queue");
     }
     stress_print_progress(duration);
+#if defined(PRODUCTION_SOAK)
+    stress_report_soak(duration);
+    soak_completed_ticks += duration;
+#endif
 }
 
 static uint32_t stress_total_sent(const production_irq_snapshot_t *irq)
@@ -1162,8 +1342,34 @@ static void stress_cleanup(void)
     }
 }
 
+#if defined(PRODUCTION_SOAK)
+static void stress_reconcile_soak_heap(const stress_baseline_t *baseline)
+{
+    const uint32_t raw_free = rtos_heap_get_free();
+    const uint32_t raw_max = rtos_heap_get_max_alloc();
+    stress_log("SOAK|HEAP_FRAG|raw_free=%lu|raw_max=%lu\r\n",
+               (unsigned long)raw_free, (unsigned long)raw_max);
+    if (raw_free == baseline->heap_free) {
+        return;
+    }
+
+    /* 首次适配分配会合并所需的相邻空闲块。只有完整容量仍可申请时才探测。 */
+    if ((raw_max != baseline->heap_max) || (baseline->heap_max != baseline->heap_free)) {
+        return;
+    }
+    void *const block = rtos_heap_alloc(baseline->heap_max);
+    stress_check(block != NULL, "soak_coalesces_full_free_span");
+    if (block != NULL) {
+        rtos_heap_free(block);
+    }
+}
+#endif
+
 static void stress_verify_heap(const stress_baseline_t *baseline)
 {
+#if defined(PRODUCTION_SOAK)
+    stress_reconcile_soak_heap(baseline);
+#endif
     uint32_t current_free = rtos_heap_get_free();
     uint32_t current_max = rtos_heap_get_max_alloc();
     stress_log("STRESS|HEAP|before=%lu after=%lu max_before=%lu max_after=%lu\r\n",
@@ -1171,8 +1377,17 @@ static void stress_verify_heap(const stress_baseline_t *baseline)
                  (unsigned long)baseline->heap_max, (unsigned long)current_max);
     stress_check((current_free == baseline->heap_free) && (current_max == baseline->heap_max),
                  "static_fixture_preserves_heap");
+#if defined(PRODUCTION_SOAK)
+    const uint32_t work_allocations = rtos_heap_get_alloc_count() - baseline->allocations;
+    const uint32_t work_frees = rtos_heap_get_free_count() - baseline->frees;
+    stress_log("SOAK|HEAP|allocations=%lu|frees=%lu\r\n",
+               (unsigned long)work_allocations, (unsigned long)work_frees);
+    stress_check((work_allocations != 0U) && (work_allocations == work_frees),
+                 "soak_dynamic_heap_balance");
+#else
     stress_check((rtos_heap_get_alloc_count() == baseline->allocations)
                  && (rtos_heap_get_free_count() == baseline->frees), "no_fixture_heap_allocation");
+#endif
 }
 
 static void stress_finish(void)
@@ -1208,6 +1423,16 @@ void production_stress_task(void *arg)
         stress_verify_heap(&baseline);
         stress_finish();
     }
+#if defined(PRODUCTION_SOAK)
+    status = start_soak_extensions();
+    stress_check(status == RTOS_OK, "start_soak_pipeline_usb_and_fpu");
+    if (status != RTOS_OK) {
+        stop_soak_extensions();
+        stress_cleanup();
+        stress_verify_heap(&baseline);
+        stress_finish();
+    }
+#endif
     /* IRQs and producers remain stopped while all consumers really enter wait lists. */
     for (uint32_t tick = 0U; tick < 25U; tick++) {
         stress_observe();
@@ -1218,6 +1443,9 @@ void production_stress_task(void *arg)
     status = production_irq_start(&irq_config);
     stress_check(status == RTOS_OK, "start_two_hardware_interrupt_sources");
     if (status != RTOS_OK) {
+#if defined(PRODUCTION_SOAK)
+        stop_soak_extensions();
+#endif
         stress_cleanup();
         stress_verify_heap(&baseline);
         stress_finish();
@@ -1225,11 +1453,23 @@ void production_stress_task(void *arg)
     uint32_t duration = PRODUCTION_STRESS_SECONDS * 1000U;
     uint32_t third = duration / 3U;
     stress_watchdog_initialize();
+#if defined(PRODUCTION_SOAK)
+    const rtos_tick_t soak_start_tick = rtos_sched_get_tick_count();
+#endif
     stress_run_phase(STRESS_PHASE_NORMAL, third);
     stress_run_phase(STRESS_PHASE_HIGH, third);
     stress_run_phase(STRESS_PHASE_RECOVER, duration - (2U * third));
+#if defined(PRODUCTION_SOAK)
+    const rtos_tick_t elapsed = rtos_sched_get_tick_count() - soak_start_tick;
+    stress_log("SOAK|CLOCK|ticks=%lu|tick_hz=%lu\r\n",
+               (unsigned long)elapsed, (unsigned long)RTOS_CONFIG_TICK_RATE_HZ);
+    stress_check(elapsed >= duration, "soak_full_board_duration");
+#endif
     production_irq_snapshot_t irq;
     stress_stop_and_drain(&irq);
+#if defined(PRODUCTION_SOAK)
+    stop_soak_extensions();
+#endif
     stress_observe();
     stress_verify_workers();
     stress_verify_messages(&irq);
