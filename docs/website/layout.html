@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="${description}">
+    <meta name="color-scheme" content="light dark">
+    <title>${title}</title>
+    ${head_resources}
+</head>
+<body data-root="${root}" data-page="${page_type}">
+    <a class="skip-link" href="#main-content">跳到正文</a>
+    <header class="topbar">
+        <div class="topbar-start">
+            <button class="icon-button menu-toggle" id="menu-toggle" type="button"
+                    aria-label="展开章节导航" aria-controls="site-navigation" aria-expanded="false">
+                <span class="menu-icon" aria-hidden="true"></span>
+            </button>
+            <a class="brand" href="${home_link}" aria-label="RTOS 开发手册首页">
+                <span class="brand-name">RTOS</span>
+                <span class="brand-divider" aria-hidden="true">/</span>
+                <span class="brand-caption">开发手册</span>
+            </a>
+        </div>
+        <div class="topbar-actions">
+            <button type="button" class="search-trigger" id="search-trigger"
+                    aria-haspopup="dialog" aria-label="搜索手册">
+                <span class="search-icon" aria-hidden="true"></span>
+                <span class="search-trigger-label">搜索手册</span>
+                <kbd class="search-shortcut">Ctrl K</kbd>
+            </button>
+            <button type="button" class="icon-button theme-toggle" id="theme-toggle"
+                    aria-label="切换颜色主题">
+                <span class="theme-icon" aria-hidden="true"></span>
+            </button>
+            <a class="source-link" href="https://github.com/ArchHang/RTOS">GitHub</a>
+        </div>
+    </header>
+    <div class="site-shell">
+        <nav class="sidebar" id="site-navigation" aria-label="章节导航">
+            ${navigation}
+            <a class="sidebar-source" href="https://github.com/ArchHang/RTOS">在 GitHub 查看源码</a>
+        </nav>
+        <div class="mobile-backdrop" aria-hidden="true"></div>
+        <main id="main-content" class="main-content" tabindex="-1">
+            ${articles}
+        </main>
+    </div>
+    <dialog id="search-dialog" aria-labelledby="search-dialog-title">
+        <div class="search-dialog-header">
+            <h2 id="search-dialog-title" class="visually-hidden">搜索开发手册</h2>
+            <span class="search-icon" aria-hidden="true"></span>
+            <label class="visually-hidden" for="handbook-search">API 符号或关键词</label>
+            <input id="handbook-search" type="search" autocomplete="off"
+                   placeholder="搜索 API 符号或关键词…" aria-controls="search-results">
+            <button type="button" id="search-close" class="search-close" aria-label="关闭搜索">
+                Esc
+            </button>
+        </div>
+        <p id="search-status" class="search-status" aria-live="polite"></p>
+        <ul id="search-results" class="search-results" aria-label="搜索结果"></ul>
+        <div class="search-dialog-footer"><kbd>↑</kbd> <kbd>↓</kbd> 选择 <kbd>Enter</kbd> 打开</div>
+    </dialog>
+    ${body_resources}
+</body>
+</html>

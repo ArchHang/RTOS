@@ -1,13 +1,12 @@
 # HardFault 诊断完整技术手册
 
 > **适用平台**：STM32F446RE（Cortex-M4F，ARMv7-M）+ 自研 RTOS + GCC (arm-none-eabi)
-> **文档目标**：从架构原理出发，逐位剖析 HardFault 排查涉及的每一个寄存器，并给出可直接集成的完整诊断代码
+> **文档目标**：说明 Cortex-M4F 异常帧、故障寄存器及 F446 诊断实现，提供历史故障案例
 > **内存布局基准**（见 STM32F446RETX_FLASH.ld）：FLASH 0x08000000（512K）、RAM 0x20000000（128K，0x20000000~0x2001FFFF）
 > **控制台**：USART2 @ 115200-8-N-1（`_write` 经 HAL_UART_Transmit 重定向，本方案不依赖它）
 
-> 第五至八章保留历史调试记录与示例。部署请以
-> [当前 F446 异常处理源码](../Core/Src/stm32f4xx_it.c)为准，现场字段释义见
-> [调试指南](ai/debugging.md#6-hardfault和异常返回)。
+> 第五章和第八章的样例来自历史调试。现场采集及排障见
+> [开发手册](developer/engineering.md)，实现以[当前 F446 异常处理源码](../Core/Src/stm32f4xx_it.c)为准。
 
 ---
 
@@ -34,7 +33,7 @@
     - [5.2 第二轮: GCC store-merging 生成的非对齐写 (同日真机实测)](#52-第二轮-gcc-store-merging-生成的非对齐写-同日真机实测)
     - [5.3 最终方案: printf 默认 + 三层防护](#53-最终方案-printf-默认--三层防护)
 - [第六章 常见故障指纹速查表](#第六章-常见故障指纹速查表)
-- [第七章 完整实现代码](#第七章-完整实现代码)
+- [第七章 F446 诊断实现](#第七章-f446-诊断实现)
   - [7.1 使能代码 (main.c)](#71-使能代码-mainc)
   - [7.2 诊断模块 (stm32f4xx_it.c)](#72-诊断模块-stm32f4xx_itc)
   - [7.3 四个异常入口的改写 (naked 纯汇编版)](#73-四个异常入口的改写-naked-纯汇编版)
@@ -372,7 +371,7 @@ str.w  r2, [sp, #10]     ; SP 4对齐 +10 → 地址恒为 2 mod 4, 非对齐整
 | 2 | 打印函数**逐字符输出**（无局部缓冲拼接） | store-merging 生成的非对齐写——即使将来重开陷阱也免疫 |
 | 3 | **嵌套故障保护** + fault_raw_* 零依赖原始通道 | 任何残余故障源（如故障恰发生在 UART/HAL/stdio 内部）——兜底报告后停机，不进 LOCKUP |
 
-设计逻辑：日常开发享受 printf 的便利（走 `_write` 重定向，与系统日志同通道）；极端场景由 2、3 层兜底，保证"最坏情况也有输出、调试器不掉线"。用户仍可定义强符号 `fault_output` 切换到寄存器直写等更鲁棒通道。
+这三层描述 2026-08 的历史方案。当前代码默认采用 USART2 寄存器直写。若覆盖 `fault_output`，应核对替换后的实现能否在异常上下文独立完成。
 
 ---
 
@@ -393,431 +392,29 @@ str.w  r2, [sp, #10]     ; SP 4对齐 +10 → 地址恒为 2 mod 4, 非对齐整
 
 ---
 
-# 第七章 完整实现代码
+<a id="第七章-完整实现代码"></a>
+# 第七章 F446 诊断实现
 
-全部代码落在 **stm32f4xx_it.c 的 USER CODE 区**（CubeMX 重新生成时保留）+ **main.c 一行使能**。不需要新建文件、不改动构建系统。
+现行实现保存在 [主程序](../Core/Src/main.c)、[异常处理程序](../Core/Src/stm32f4xx_it.c)和[启动向量表](../Core/Startup/startup_stm32f446retx.s)。2026-08 旧版完整代码可从 Git 历史查阅。[旧文档版本](https://github.com/ArchHang/RTOS/blob/0075abb9d5de36b06de36724a3e17fff6414f19a/docs/hardfault_debug.md#第七章-完整实现代码)
 
 ## 7.1 使能代码 (main.c)
 
-```c
-int main(void)
-{
-  /* ... HAL_Init / 时钟 / 外设初始化 ... */
-
-  /* USER CODE BEGIN 2 */
-  /* HardFault 诊断前置: 使能三类可配置故障。
-   * 复位默认它们是禁用的 —— 任何此类错误都会升级为 HardFault,
-   * 且 CFSR 不留任何记录(HFSR 只剩 FORCED=1, 根因不可知)。
-   * 使能后错误进入各自 Handler, CFSR 留下完整位级证据。 */
-  SCB->SHCSR |= ( 7UL << 16 );    /* bit18 USAGEFAULTENA | bit17 BUSFAULTENA | bit16 MEMFAULTENA */
-
-  /* DIV_0_TRP: 把静默除零(默认返回0)变成可定位故障(测试3需要)。 */
-  SCB->CCR |= SCB_CCR_DIV_0_TRP;
-
-  /* ★ 不要开启 UNALIGN_TRP(2026-08 真机事故教训, 见 5.1 节):
-   * 普通 ldr/str 的非对齐访问在 M3/M4/M7 上是架构支持的合法操作,
-   * GCC 的 store-merging 优化会主动生成之 —— 开启陷阱会误伤正常
-   * 代码甚至故障处理自身。需要测试 UFSR.UNALIGNED 时, 用 ldrd/ldm
-   * 类永久禁止非对齐的指令触发(见第九章测试6)。 */
-  /* SCB->CCR |= SCB_CCR_UNALIGN_TRP; */
-  /* USER CODE END 2 */
-
-  /* ... rtos_init / rtos_start ... */
-}
-```
+`main()` 在早期初始化设置 `SHCSR` 的三类可配置故障使能，并开启 `CCR.DIV_0_TRP`。当前代码保留硬件默认的非对齐策略。确认目标所需的陷阱设置、故障向量和输出设备已就绪，再使用隔离故障样例。
 
 ## 7.2 诊断模块 (stm32f4xx_it.c)
 
-```c
-/* USER CODE BEGIN Includes */
-#include "rtos_sched.h"    /* rtos_kernel.current_tcb (任务归因) */
-#include "rtos_task.h"     /* rtos_tcb_t 完整定义(name/stack_base/...) */
-#include "rtos_config.h"   /* RTOS_CONFIG_CHECK_FOR_STACK_OVERFLOW */
-/* USER CODE END Includes */
-```
+1. `fault_report()` 先记录 `g_fault` 中的异常返回信息、故障寄存器及 `BASEPRI`、`PRIMASK`、`FAULTMASK`、内核临界区深度。BFAR 和 MMFAR 只在相应有效位为真时读入。
+2. `fault_sp_is_readable()` 检查基本帧对齐，并确认整个基本帧落在 F446 链接配置的 SRAM 范围。调试时仍须结合压栈错误位、PC 和任务栈边界判断该帧可信度。
+3. 默认的 `fault_output()` 通过有界寄存器轮询写 USART2。若报告期间的嵌套异常能够进入报告函数，则改走原始通道并保留首份快照。若处理器直接进入 Lockup，软件无法继续追加诊断。
+4. 报告结束后尝试等待 USART2 发送完成，随后停机。当前 `g_fault` 用于调试器捕获，复位后保留需要目标工程另行实现。
 
-```c
-/* USER CODE BEGIN 0 */
-/* ==================================================================== */
-/*                        HardFault 故障诊断模块                          */
-/* ==================================================================== */
-
-/* ---------- 异常入口硬件压栈帧(基本帧 8 字, ARMv7-M 固定布局) ---------- */
-typedef struct
-{
-    uint32_t r0;      /* sp+0x00 */
-    uint32_t r1;      /* sp+0x04 */
-    uint32_t r2;      /* sp+0x08 */
-    uint32_t r3;      /* sp+0x0C */
-    uint32_t r12;     /* sp+0x10 */
-    uint32_t lr;      /* sp+0x14 ★ 调用者返回地址 */
-    uint32_t pc;      /* sp+0x18 ★ 出错指令(precise)/附近(imprecise) */
-    uint32_t xpsr;    /* sp+0x1C   bit24=T位, bit[7:0]=IPSR */
-} fault_frame_t;
-
-/* ---------- 故障现场快照(全局 volatile: 调试器/Live Expressions 直接看) ---------- */
-volatile struct
-{
-    uint32_t      cfsr, hfsr, shcsr, ccr;
-    uint32_t      mmfar, bfar;
-    uint32_t      sp, exc_return;
-    fault_frame_t frame;
-    uint8_t       frame_valid;
-} g_fault;
-
-/* ---------- 原始输出通道: USART2 寄存器轮询直写(零库依赖) ---------- */
-#define FAULT_UART      USART2
-#define FAULT_TXE_GUARD 100000U
-
-static void fault_raw_putc(char c)
-{
-    uint32_t guard = FAULT_TXE_GUARD;
-    while (((FAULT_UART->SR & USART_SR_TXE) == 0U) && (--guard != 0U)) {
-        /* 等发送数据寄存器空 */
-    }
-    FAULT_UART->DR = (uint8_t)c;
-}
-
-static void fault_raw_puts(const char *s)
-{
-    while (*s != '\0') {
-        fault_raw_putc(*s++);
-    }
-}
-
-static void fault_raw_puthex32(uint32_t v)
-{
-    static const char hex[] = "0123456789ABCDEF";
-    fault_raw_puts("0x");
-    for (int i = 28; i >= 0; i -= 4) {
-        fault_raw_putc(hex[(v >> i) & 0xFU]);
-    }
-}
-
-/* ---------- 故障文本输出口: 弱函数, 用户可重定义 ----------
- * fault_output 是诊断模块唯一的文本出口, 所有报告内容都经它送出。
- *
- * 默认实现: printf + fflush(stdout)。
- *   - fflush 逐段强制刷新, 规避 stdout 行缓冲在停机时丢失尾部无换行
- *     输出的问题(2026-08 实测教训, 见 5.1 节);
- *   - 前提: CCR.UNALIGN_TRP 已关闭——库代码的非对齐字访问优化不再
- *     构成故障源(见 5.2 节)。若重新开启该陷阱, 请覆盖本函数。
- *
- * 残余风险(可接受): 故障若恰好发生在 UART/HAL/stdio 内部, 本通道可能
- * 失效。此时嵌套保护(fault_report 入口)自动切换到零依赖的
- * fault_raw_* 寄存器直写通道报告嵌套故障, 系统不会进入 LOCKUP。
- *
- * 用户覆盖方式: 在任意 .c 定义同名强符号(需先声明原型):
- *     void fault_output(const char *str);
- * 可选通道:
- *   - fault_raw_puts: 本文件提供的 USART2 寄存器直写(最鲁棒);
- *   - ITM/SWO:        while (*str) ITM_SendChar(*str++);
- *   - 其他 UART:      仿照 fault_raw_puts 修改寄存器基地址;
- *   - RAM 黑匣子:     拷入 .noinit 缓冲, 复位后回放。 */
-__attribute__((weak)) void fault_output(const char *str)
-{
-    (void)printf("%s", str);
-    (void)fflush(stdout);
-}
-
-/* 内部统一出口(便于将来增加过滤/缓冲层) */
-static void fault_puts(const char *s)
-{
-    fault_output(s);
-}
-
-/* 32 位十六进制: 栈上拼 "0x........" 后一次性输出 */
-static void fault_puthex32(uint32_t v)
-{
-    static const char hex[16] = "0123456789ABCDEF";
-    char buf[11];
-
-    buf[0] = '0';
-    buf[1] = 'x';
-    for (uint32_t i = 0; i < 8U; i++) {
-        buf[2U + i] = hex[(v >> (28U - 4U * i)) & 0xFU];
-    }
-    buf[10] = '\0';
-    fault_output(buf);
-}
-
-/* 无符号十进制(最长 10 位): 逆序生成后原地反转 */
-static void fault_putdec(uint32_t v)
-{
-    char buf[11];
-    uint32_t i = 0;
-
-    if (v == 0U) {
-        fault_output("0");
-        return;
-    }
-    while ((v > 0U) && (i < 10U)) {
-        buf[i] = (char)('0' + (v % 10U));
-        v /= 10U;
-        i++;
-    }
-    for (uint32_t j = 0; j < (i / 2U); j++) {
-        char t = buf[j];
-        buf[j] = buf[i - 1U - j];
-        buf[i - 1U - j] = t;
-    }
-    buf[i] = '\0';
-    fault_output(buf);
-}
-
-/* ---------- SP 合法性校验(防止二次异常进 LOCKUP) ----------
- * 读帧之前必须确认: SP 在 RAM 内、留得下 8 字帧、4 字节对齐。
- * 本工程 RAM: 0x20000000 ~ 0x2001FFFF(见 STM32F446RETX_FLASH.ld)。
- * 若压栈失败(MSTKERR/STKERR), SP 可能已指向非法地址。 */
-static uint8_t fault_sp_valid( uint32_t sp )
-{
-    if( ( sp < 0x20000000UL ) ||
-        ( sp > ( 0x20020000UL - sizeof( fault_frame_t ) ) ) )
-    {
-        return 0U;
-    }
-    return ( ( sp & 0x3U ) == 0U ) ? 1U : 0U;
-}
-
-/* ---------- CFSR 解码: 把置位翻译成人话 ---------- */
-
-static void fault_decode_mmfsr( uint32_t cfsr )
-{
-    uint8_t v = (uint8_t)( cfsr & 0xFFU );        /* CFSR bit0~7 */
-    if( v == 0U ) { return; }
-    fault_puts( "\r\n  [MMFSR] " );
-    if( v & ( 1U << 0 ) ) { fault_puts( "IACCVIOL(取指违反XN/MPU) " ); }
-    if( v & ( 1U << 1 ) ) { fault_puts( "DACCVIOL(数据访问违规) " ); }
-    if( v & ( 1U << 4 ) ) { fault_puts( "MSTKERR(压栈失败, 极可能栈溢出!) " ); }
-    if( v & ( 1U << 5 ) ) { fault_puts( "MUNSTKERR(出栈失败) " ); }
-    if( v & ( 1U << 6 ) ) { fault_puts( "MLSPERR(惰性FPU保存失败) " ); }
-    if( v & ( 1U << 7 ) ) { fault_puts( "MMARVALID " ); }
-}
-
-static void fault_decode_bfsr( uint32_t cfsr )
-{
-    uint8_t v = (uint8_t)( ( cfsr >> 8 ) & 0xFFU );  /* CFSR bit8~15 */
-    if( v == 0U ) { return; }
-    fault_puts( "\r\n  [BFSR] " );
-    if( v & ( 1U << 0 ) ) { fault_puts( "IBUSERR(指令预取错误) " ); }
-    if( v & ( 1U << 1 ) ) { fault_puts( "PRECISERR(精确总线错, PC/BFAR可信) " ); }
-    if( v & ( 1U << 2 ) ) { fault_puts( "IMPRECISERR(非精确, PC/BFAR不可信!) " ); }
-    if( v & ( 1U << 3 ) ) { fault_puts( "UNSTKERR(出栈失败) " ); }
-    if( v & ( 1U << 4 ) ) { fault_puts( "STKERR(压栈失败, 极可能栈溢出!) " ); }
-    if( v & ( 1U << 5 ) ) { fault_puts( "LSPERR(惰性FPU保存失败) " ); }
-    if( v & ( 1U << 7 ) ) { fault_puts( "BFARVALID " ); }
-}
-
-static void fault_decode_ufsr( uint32_t cfsr )
-{
-    uint16_t v = (uint16_t)( ( cfsr >> 16 ) & 0xFFFFU );  /* CFSR bit16~31 */
-    if( v == 0U ) { return; }
-    fault_puts( "\r\n  [UFSR] " );
-    if( v & ( 1U << 0 ) ) { fault_puts( "UNDEFINSTR(未定义指令/执行了数据) " ); }
-    if( v & ( 1U << 1 ) ) { fault_puts( "INVSTATE(跳到非Thumb地址) " ); }
-    if( v & ( 1U << 2 ) ) { fault_puts( "INVPC(非法EXC_RETURN) " ); }
-    if( v & ( 1U << 3 ) ) { fault_puts( "NOCP(FPU未使能却执行浮点指令) " ); }
-    if( v & ( 1U << 8 ) ) { fault_puts( "UNALIGNED(非对齐访问) " ); }
-    if( v & ( 1U << 9 ) ) { fault_puts( "DIVBYZERO(除零) " ); }
-}
-
-static void fault_decode_hfsr( uint32_t hfsr )
-{
-    fault_puts( "\r\n  [HFSR] " );
-    if( hfsr & ( 1UL << 30 ) ) { fault_puts( "FORCED(由可配置故障升级, 根因在CFSR) " ); }
-    if( hfsr & ( 1UL << 1 ) )  { fault_puts( "VECTTBL(向量表取指失败) " ); }
-    if( hfsr & ( 1UL << 31 ) ) { fault_puts( "DEBUGEVT(调试事件) " ); }
-}
-
-/* ---------- 主分析函数(运行于 Handler 模式/MSP, 全部中断已被冻结) ----------
- * used 属性: 本函数仅被 naked Handler 内的汇编 "b fault_report" 引用,
- * GCC 不解析 basic asm 内容, 会误判"未使用"而不生成符号 → 必须强制保留。 */
-static __attribute__( ( used ) ) void fault_report( uint32_t sp, uint32_t exc_return )
-{
-    /* 1. 立即快照故障寄存器(只读不清: 状态位写1才清除, 保留现场)
-     *    后续解析代码万一二次异常, 快照里证据仍在, 调试器可查 g_fault。 */
-    g_fault.cfsr    = SCB->CFSR;                              /* 0xE000ED28 */
-    g_fault.hfsr    = SCB->HFSR;                              /* 0xE000ED2C */
-    g_fault.shcsr   = SCB->SHCSR;                             /* 0xE000ED24 */
-    g_fault.ccr     = SCB->CCR;                               /* 0xE000ED14 */
-    g_fault.mmfar   = ( g_fault.cfsr & ( 1UL << 7 ) ) ? SCB->MMFAR : 0xFFFFFFFFU;
-    g_fault.bfar    = ( g_fault.cfsr & ( 1UL << 15 ) ) ? SCB->BFAR : 0xFFFFFFFFU;
-    g_fault.sp          = sp;
-    g_fault.exc_return  = exc_return;
-
-    /* 2. EXC_RETURN 解码(见手册第二章) */
-    uint8_t from_psp  = ( ( exc_return & ( 1UL << 2 ) ) != 0U ) ? 1U : 0U;
-    uint8_t from_thr  = ( ( exc_return & ( 1UL << 3 ) ) != 0U ) ? 1U : 0U;
-    uint8_t ext_frame = ( ( exc_return & ( 1UL << 4 ) ) == 0U ) ? 1U : 0U;
-
-    /* 3. 头部 */
-    fault_puts( "\r\n\r\n===== FAULT DUMP =====\r\n" );
-    fault_puts( "EXC_RETURN=" ); fault_puthex32( exc_return );
-    fault_puts( from_psp ? "  frame:PSP" : "  frame:MSP" );
-    fault_puts( from_thr ? "  ctx:Thread(task)" : "  ctx:Handler(ISR)" );
-    fault_puts( ext_frame ? "  FP-frame(26w)\r\n" : "  basic-frame(8w)\r\n" );
-
-    /* 4. SP 校验 + 栈帧解析 */
-    g_fault.frame_valid = fault_sp_valid( sp );
-    fault_puts( "SP=" ); fault_puthex32( sp );
-    if( g_fault.frame_valid == 0U )
-    {
-        fault_puts( "  <-- 非法SP! 压栈失败或栈已越界, 寄存器帧不可信\r\n" );
-    }
-    else
-    {
-        const fault_frame_t *f = (const fault_frame_t *)sp;
-        g_fault.frame = *f;
-
-        fault_puts( "\r\nPC=" );  fault_puthex32( f->pc );
-        fault_puts( "  LR=" );    fault_puthex32( f->lr );
-        fault_puts( "\r\nR0=" );  fault_puthex32( f->r0 );
-        fault_puts( "  R1=" );    fault_puthex32( f->r1 );
-        fault_puts( "  R2=" );    fault_puthex32( f->r2 );
-        fault_puts( "  R3=" );    fault_puthex32( f->r3 );
-        fault_puts( "  R12=" );   fault_puthex32( f->r12 );
-        fault_puts( "\r\nxPSR=" ); fault_puthex32( f->xpsr );
-
-        /* T位=0: 跳到了非 Thumb 地址(INVSTATE 的直接佐证) */
-        if( ( f->xpsr & ( 1UL << 24 ) ) == 0U )
-        {
-            fault_puts( "  [T=0 非Thumb状态!]" );
-        }
-        /* IPSR: 被打断上下文当时所在异常号(0=线程/任务, 14=PendSV, 15=SysTick, 16+n=IRQn) */
-        uint32_t ipsr = f->xpsr & 0xFFU;
-        fault_puts( "  IPSR=" ); fault_putdec( ipsr );
-        if( ipsr >= 16U )
-        {
-            fault_puts( "(IRQn=" ); fault_putdec( ipsr - 16U ); fault_puts( ")" );
-        }
-    }
-
-    /* 5. RTOS 归因 —— 仅线程模式(bit3=1)时 current_tcb 才是肇事任务 */
-    if( ( from_thr != 0U ) && ( g_fault.frame_valid != 0U ) )
-    {
-        rtos_tcb_t *tcb = rtos_kernel.current_tcb;
-        if( tcb != NULL )
-        {
-            fault_puts( "\r\nTask: \"" ); fault_puts( tcb->name );
-            fault_puts( "\"  prio=" );    fault_putdec( tcb->priority );
-            fault_puts( "  id=" );        fault_putdec( tcb->task_id );
-
-            /* 6. 任务栈溢出专项判定:
-             *    栈向下生长, [stack_base, stack_base + stack_size*4)。
-             *    注意 stack_size 单位是"字"(x4 才是字节)。 */
-            fault_puts( "\r\nstack: base=" ); fault_puthex32( (uint32_t)tcb->stack_base );
-            fault_puts( "  size=" );         fault_puthex32( tcb->stack_size * 4U );
-            if( sp < (uint32_t)tcb->stack_base )
-            {
-                fault_puts( "  *** SP已低于栈底: 栈溢出! ***" );
-            }
-            else
-            {
-                fault_puts( "  margin=" );
-                fault_puthex32( sp - (uint32_t)tcb->stack_base );
-            }
-#if RTOS_CONFIG_CHECK_FOR_STACK_OVERFLOW
-            /* TCB 内魔数(栈底副本会被0xA5A5水印覆盖, 不可用, 见手册第四章) */
-            if( tcb->stack_magic != 0xDEADBEEFU )
-            {
-                fault_puts( "  [stack_magic毁坏: 栈底曾被写穿]" );
-            }
-#endif
-        }
-    }
-    else if( from_thr == 0U )
-    {
-        fault_puts( "\r\n上下文: 错误发生在 ISR 内, current_tcb 仅是被打断的任务\r\n" );
-    }
-
-    /* 7. 故障寄存器解码(为什么错) */
-    fault_puts( "\r\nCFSR =" ); fault_puthex32( g_fault.cfsr );
-    fault_decode_mmfsr( g_fault.cfsr );
-    fault_decode_bfsr( g_fault.cfsr );
-    fault_decode_ufsr( g_fault.cfsr );
-    fault_puts( "\r\nHFSR =" ); fault_puthex32( g_fault.hfsr );
-    fault_decode_hfsr( g_fault.hfsr );
-    fault_puts( "\r\nMMFAR=" ); fault_puthex32( g_fault.mmfar );
-    fault_puts( "  (MMARVALID=1 时有效)" );
-    fault_puts( "\r\nBFAR =" ); fault_puthex32( g_fault.bfar );
-    fault_puts( "  (BFARVALID=1 时有效)" );
-    fault_puts( "\r\nSHCSR=" ); fault_puthex32( g_fault.shcsr );
-
-    /* 8. 符号化提示 */
-    fault_puts( "\r\n>> arm-none-eabi-addr2line -e Debug/f446_rtos.elf -f -C <PC/LR>" );
-
-    /* 9. 等最后一位字节移出移位寄存器(避免复位截尾) */
-    {
-        uint32_t guard = FAULT_TXE_GUARD;
-        while( ( ( FAULT_UART->SR & USART_SR_TC ) == 0U ) && ( --guard != 0U ) ) { }
-    }
-
-    /* 10. 处置: 开发期停机等调试器接管。
-     * 生产期可改为: 把 g_fault 拷入 .noinit 段 + NVIC_SystemReset() */
-    for( ;; )
-    {
-    }
-}
-/* USER CODE END 0 */
-```
+现场保存和符号定位见[编码与排障](developer/engineering.md)。
 
 ## 7.3 四个异常入口的改写 (naked 纯汇编版)
 
-**为什么必须 naked —— 序言对故障帧定位的破坏**：
+HardFault、MemManage、BusFault、UsageFault 共用同一入口模式。EXC_RETURN 的 bit 2 决定原异常帧在 MSP 还是 PSP。裸函数保留原始栈指针，以 `b fault_report` 传入 SP 和 EXC_RETURN。若改为普通 C 包装函数，函数序言可能先压低 MSP，随后读取的 MSP 会偏离原始异常帧。
 
-硬件在进入 Handler 第一条指令之前，就把异常帧压到"故障时活跃的栈"（EXC_RETURN.bit2 决定 PSP/MSP）；而 Handler 本身永远运行在 MSP 上，**C 序言的 push 只作用于 MSP**。因此：
-
-- 任务故障（帧在 PSP）：序言碰不到 PSP，`mrs psp` 永远精确，naked 与否无关紧要；
-- **ISR 内故障（帧在 MSP）：普通 C 函数的序言会把 MSP 再压低若干字节**（本工程 -O3 实测为 `stmdb sp!, {r3,r4,r5,r6,r7,r8,r9,lr}` 共 36 字节），此时 `mrs msp` 读到的是"帧基 − 36"，帧解析整体错位 —— 这正是社区流传的非 naked 写法中隐藏的陷阱。
-
-**naked 的实现要点**：
-
-1. naked 属性放在 USER CODE PFP 的**前置声明**上（属性随声明作用于后文定义），CubeMX 生成的函数签名行无需修改；
-2. naked 函数体只允许纯 basic asm（禁止带操作数的扩展 asm 和 C 局部变量），因此采集代码写成纯汇编，r0/r1 按 AAPCS 传参，`b fault_report` 尾跳转；
-3. `fault_report` 必须加 `__attribute__((used))`：它现在只被汇编字符串引用，GCC 不解析 basic asm，会误判"未使用"而删除符号（链接报 undefined reference）。
-
-```c
-/* USER CODE BEGIN PFP */
-void HardFault_Handler( void )  __attribute__( ( naked ) );
-void MemManage_Handler( void )  __attribute__( ( naked ) );
-void BusFault_Handler( void )   __attribute__( ( naked ) );
-void UsageFault_Handler( void ) __attribute__( ( naked ) );
-/* USER CODE END PFP */
-```
-
-```c
-void HardFault_Handler(void)
-{
-  /* USER CODE BEGIN HardFault_IRQn 0 */
-  /* naked 纯汇编: 此刻 SP 未被任何软件触碰, MRS 读到的是硬件压栈帧
-   * 精确基址; LR 仍是 EXC_RETURN(无 push 改写/无 BL 覆盖)。 */
-  __asm volatile
-  (
-      " tst lr, #4            \n"   /* EXC_RETURN.bit2: 0=MSP, 1=PSP */
-      " ite eq                \n"
-      " mrseq r0, msp         \n"   /* r0 = 帧基(ISR 内故障场景) */
-      " mrsne r0, psp         \n"   /* r0 = 帧基(任务故障场景) */
-      " mov   r1, lr          \n"   /* r1 = EXC_RETURN */
-      " b     fault_report    \n"   /* 尾跳转, 不返回(AAPCS: r0/r1 传参) */
-  );
-  /* USER CODE END HardFault_IRQn 0 */
-  while (1)                          /* 不可达 */
-  {
-  }
-}
-```
-
-MemManage/BusFault/UsageFault 三个入口在各自 USER CODE 区插入同款汇编（仅注释不同）。构建后反汇编验证（应无任何 push）：
-
-```asm
-0800358c <HardFault_Handler>:
-800358c:  tst.w  lr, #4
-8003590:  ite    eq
-8003592:  mrseq  r0, MSP
-8003596:  mrsne  r0, PSP
-800359a:  mov    r1, lr
-800359c:  b.w    <fault_report>
-```
+用实际固件的反汇编核对四个入口，确认读取 MSP 或 PSP 前保留了原 SP，跳转使用 `b` 并保持异常返回值。移植到其他芯片时按目标 RAM 布局和诊断输出外设核对辅助函数。
 
 ---
 
@@ -955,7 +552,7 @@ main() 早期:
   if (黑匣子魔数有效) { 经正常日志通道上报记录; 清魔数; }
 ```
 
-要点：`.noinit` 在软复位后保留（掉电丢失；掉电保留需用 F446 的 VBAT 备份 SRAM）；复位前务必等 `USART_SR_TC`（7.2 节第 9 步已含）；可配合 IWDG 保证"必然复位"。
+要点：`.noinit` 在软复位后保留（掉电丢失；掉电保留需用 F446 的 VBAT 备份 SRAM）；若需在复位前完成串口输出，应按 7.2 节的方式有界等待 `USART_SR_TC`；可配合 IWDG 保证"必然复位"。
 
 ---
 

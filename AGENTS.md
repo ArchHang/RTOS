@@ -3,8 +3,8 @@
 先读 [AI 使用指南](docs/ai/README.md)，再按符号查
 [公共 API 索引](docs/ai/api_index.json)及其指向的逐项契约。
 应用集成、按模块选型和编码约束见 [开发手册](docs/developer/README.md)。
-排障读 [调试指南](docs/ai/debugging.md)。架构原理以
-[rtos_design.md](docs/rtos_design.md)及实际实现相互核对。
+排障从开发手册的 [编码与排障](docs/developer/engineering.md) 开始。架构原理以
+[内部架构设计](docs/rtos_design.md)及实际实现相互核对。
 
 ## 工作边界
 

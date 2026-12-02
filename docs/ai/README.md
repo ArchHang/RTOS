@@ -14,9 +14,9 @@ CMSIS 头进行 C 单元交叉编译和部分链接。两类证据的适用范�
 | 初始化、任务、通知、调度与移植 | [内核与任务契约](contracts_kernel.md) |
 | 信号量、互斥锁、队列、事件、堆及固定块池 | [IPC 与内存契约](contracts_ipc_memory.md) |
 | 软件定时器、性能与 USB | [服务及 USB 契约](contracts_services_usb.md) |
-| 崩溃、无进展、结果错误或编译问题 | [调试指南](debugging.md) |
+| 崩溃、无进展、结果错误或编译问题 | [开发手册的编码与排障](../developer/engineering.md) |
 | 查可编译调用方式 | [独立示例](examples/README.md)、[编译及资料检查](../../hil/ai_docs/README.md) |
-| 理解算法与不变量 | [设计手册](../rtos_design.md)；它不替代精确接口契约 |
+| 理解算法与不变式 | [内部架构设计](../rtos_design.md) |
 | 查执行过什么 | [本次交付报告](../logs/2026-11-11.md#delivery-report)、[F446 实板回归](../logs/2026-11-11.md#hotpath-detail)、[验证方法](../../hil/ai_docs/README.md) |
 
 建议先按函数名查局部契约，再顺着源码链接核对调用路径；不要把整套历史报告当作单一

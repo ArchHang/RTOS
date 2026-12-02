@@ -4,7 +4,7 @@
 
 **实板验证平台**包括 NUCLEO-F446RE（Cortex-M4F，168 MHz）和 STM32H743 Rev V（Cortex-M7，480 MHz）。H743 验证了上下文切换、IPC、AXI/DTCM 布局和 DMA2 缓存一致性。其他目标需按芯片核对端口、启动和外设集成。[实测结果与复跑入口](hil/evidence/2026-11-11/README.md)
 
-现行实现、调用约束与测试方法分别见[设计手册](docs/rtos_design.md)、[公共 API 契约](docs/ai/README.md)和[HIL 入口](hil/README.md)。
+应用集成和日常开发从[开发手册](docs/developer/README.md)开始，可构建[网页版和单文件离线版](docs/website/README.md)。内核机制见[内部架构设计](docs/rtos_design.md)，逐项调用约束和测试方法见[公共 API 契约](docs/ai/README.md)和[HIL 入口](hil/README.md)。
 更新、回归结果和归档范围按日期记录，见[文档导航](docs/README.md)。
 
 最近一轮加固覆盖任务回收与调度提交、堆统计可见性、定时器命令顺序和 USB 会话恢复。
@@ -26,7 +26,7 @@ flowchart TB
     port -->|tick / 切换提交| core
 ```
 
-> 当前架构、寄存器现场、API 契约及工程集成见 [设计手册](docs/rtos_design.md)，配有状态、等待归属和执行时序图；修复、优化及历史验证结论按日期查阅[文档导航](docs/README.md)。
+> 内部设计文档说明任务状态、等待归属和异常切换时序。工程集成、接口选型和故障处理见开发手册。修复、优化及验证结论按日期查阅。[内部架构设计](docs/rtos_design.md) · [开发手册](docs/developer/README.md) · [文档导航](docs/README.md)
 
 ---
 
@@ -200,8 +200,8 @@ USART2 音频字节流 ─▶ uart2_rx_queue ─▶ task_uart 攒满 2048 字节
 
 | 入口 | 用途 |
 |---|---|
-| [开发手册](docs/developer/README.md) | 快速开始、内核特性、全部 API 索引、编码和移植 |
-| [设计手册](docs/rtos_design.md) | 当前架构、不变式、IPC、端口、USB、资源预算和边界 |
+| [开发手册](docs/developer/README.md) · [网页与手机离线版](docs/website/README.md) | 快速开始、API 选型、编码和移植排障 |
+| [内部架构设计](docs/rtos_design.md) | 内核数据结构、不变式、调度与异常时序、资源边界 |
 | [AI项目入口](AGENTS.md) / [API契约与检索](docs/ai/README.md) | 精确原型、调用上下文、生命周期、示例与调试指南 |
 | [源码导览](RTOS/README.md) | 目录职责、阅读顺序和手工构建集成 |
 | [故障诊断](docs/hardfault_debug.md) | 异常寄存器、栈帧与现有故障示例 |
